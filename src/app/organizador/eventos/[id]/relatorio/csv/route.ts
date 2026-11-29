@@ -2,7 +2,7 @@ import { getActor, requireEventAccess } from "@/lib/auth/actor";
 import { UUID_PATTERN } from "@/lib/events/event-input";
 import { reportHourLabel, reportSessionId } from "@/lib/reports/chrome";
 import { buildEventReportCsv } from "@/lib/reports/csv";
-import { loadEventReport, loadEventReportOrganizer, logEventReportExport } from "@/lib/reports/load";
+import { loadEventManualEntries, loadEventReport, loadEventReportOrganizer, logEventReportExport } from "@/lib/reports/load";
 import { buildReportView } from "@/lib/reports/model";
 import { createServerClient } from "@/lib/supabase/server";
 
@@ -35,6 +35,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   }
 
   const organizer = await loadEventReportOrganizer(supabase, actor.userId, event.id);
+  const manual = organizer ? await loadEventManualEntries(supabase, actor.userId, event.id) : null;
   const sessionId = reportSessionId(loaded.report.sessions, new URL(request.url).searchParams.get("sessao") ?? undefined);
   const labels = new Map(loaded.report.sessions.map((session) => [session.id, reportHourLabel(session.startsAt)]));
   const view = buildReportView({
@@ -44,6 +45,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     organizer,
     sessionId,
     sessionLabels: labels,
+    manual,
   });
   await logEventReportExport(supabase, actor.userId, event.id, "csv");
 

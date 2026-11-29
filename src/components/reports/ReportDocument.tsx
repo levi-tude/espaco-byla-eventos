@@ -1,6 +1,9 @@
+import type { ReactNode } from "react";
+
 import { EventReportScreen } from "@/components/reports/EventReportScreen";
 import { formatSessionTime } from "@/lib/datetime";
 import { reportHourLabel, reportWhenLabel } from "@/lib/reports/chrome";
+import type { ManualEntries } from "@/lib/reports/manual-entries";
 import { buildReportView, type AdminFinance, type EventReport, type MoneyAudience, type OrganizerFinance } from "@/lib/reports/model";
 
 export function ReportDocument({
@@ -14,6 +17,8 @@ export function ReportDocument({
   backHref,
   backLabel,
   printMode = false,
+  manual = null,
+  manualAction = null,
 }: {
   eventName: string;
   report: EventReport;
@@ -25,6 +30,8 @@ export function ReportDocument({
   backHref: string;
   backLabel: string;
   printMode?: boolean;
+  manual?: ManualEntries | null;
+  manualAction?: ReactNode;
 }) {
   const labels = new Map(report.sessions.map((session) => [session.id, reportHourLabel(session.startsAt)]));
   const view = buildReportView({
@@ -34,6 +41,7 @@ export function ReportDocument({
     organizer,
     sessionId,
     sessionLabels: labels,
+    manual,
   });
   const query = sessionId ? `?sessao=${encodeURIComponent(sessionId)}` : "";
   const links = [
@@ -52,6 +60,7 @@ export function ReportDocument({
       csvHref={`${basePath}/csv${query}`}
       eventName={eventName}
       printHref={`${basePath}/imprimir${query}`}
+      manualAction={manualAction}
       printMode={printMode}
       sessionLinks={links}
       updatedLabel={formatSessionTime(report.generatedAt)}

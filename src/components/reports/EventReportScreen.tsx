@@ -67,6 +67,7 @@ export function EventReportScreen({
   backHref,
   backLabel,
   printMode = false,
+  manualAction = null,
 }: {
   eventName: string;
   whenLabel: string;
@@ -78,6 +79,8 @@ export function EventReportScreen({
   backHref: string;
   backLabel: string;
   printMode?: boolean;
+  /** Botão "Lançar recebimento fora da plataforma" (só a equipe Admin; some na impressão). */
+  manualAction?: ReactNode;
 }) {
   const splitTotal = view.split
     ? view.split.organizerCents + view.split.netCents + view.split.providerCents
@@ -263,6 +266,67 @@ export function EventReportScreen({
                 </div>
               ))}
             </dl>
+          </Section>
+        ) : null}
+
+        {view.manual ? (
+          <Section title="Recebido fora da plataforma">
+            <p className="text-sm text-byla-muted">{view.manual.intro}</p>
+            {view.manual.rows.length ? (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-byla-border text-byla-muted">
+                      <th className="py-2 pr-3 font-medium">#</th>
+                      <th className="py-2 pr-3 font-medium">Descrição</th>
+                      <th className="py-2 pr-3 font-medium">Sessão</th>
+                      <th className="py-2 pr-3 font-medium">Tipo</th>
+                      <th className="py-2 pr-3 text-right font-medium">Valor</th>
+                      {view.manual.showAccount ? <th className="py-2 pr-3 font-medium">Conta de destino</th> : null}
+                      <th className="py-2 font-medium">Observação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {view.manual.rows.map((row) => (
+                      <tr className="border-b border-byla-border align-top last:border-0" key={row.id}>
+                        <td className="py-2 pr-3 tabular-nums text-byla-muted">{row.index}</td>
+                        <td className="py-2 pr-3">{row.description}</td>
+                        <td className="py-2 pr-3">{row.sessionLabel}</td>
+                        <td className="py-2 pr-3">{row.kindLabel}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{row.amount}</td>
+                        {view.manual?.showAccount ? <td className="py-2 pr-3">{row.account ?? "—"}</td> : null}
+                        <td className="py-2 text-byla-muted">{row.note ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="mt-4 text-sm text-byla-muted">Nenhum recebimento fora da plataforma lançado neste evento.</p>
+            )}
+            <dl className="mt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-byla-border py-2">
+                <dt className="font-semibold">Total recebido fora da plataforma</dt>
+                <dd className="text-lg font-semibold tabular-nums text-byla-success">{view.manual.total}</dd>
+              </div>
+              {view.manual.platform !== null && view.manual.grand !== null ? (
+                <>
+                  <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-byla-border py-2">
+                    <dt className="text-byla-muted">Recebido na plataforma (Mercado Pago)</dt>
+                    <dd className="tabular-nums">{view.manual.platform}</dd>
+                  </div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-3 py-2">
+                    <dt className="font-semibold">Total geral do evento</dt>
+                    <dd className="text-lg font-semibold tabular-nums">{view.manual.grand}</dd>
+                  </div>
+                </>
+              ) : null}
+            </dl>
+            <p className="mt-1 text-sm text-byla-muted">
+              Total geral = recebido na plataforma + recebido fora dela. Só o total geral junta os dois; o repasse e a
+              taxa de serviço usam apenas o que passou pela plataforma.
+            </p>
+            {printMode ? null : manualAction}
           </Section>
         ) : null}
 

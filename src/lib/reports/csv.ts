@@ -82,6 +82,37 @@ export function buildEventReportCsv(view: ReportView, eventName: string): string
     ]);
   }
 
+  if (view.manual) {
+    const manual = view.manual;
+    blocks.push([
+      ["Recebido fora da plataforma"],
+      [csvText(manual.intro)],
+      [
+        "Descrição",
+        "Sessão",
+        "Tipo",
+        "Valor (R$)",
+        ...(manual.showAccount ? ["Conta de destino"] : []),
+        "Observação",
+      ],
+      ...manual.rows.map((row) => [
+        csvText(row.description),
+        csvText(row.sessionLabel),
+        csvText(row.kindLabel),
+        csvMoney(row.amountCents),
+        ...(manual.showAccount ? [csvText(row.account)] : []),
+        csvText(row.note),
+      ]),
+      ["Total recebido fora da plataforma (R$)", csvMoney(manual.totalCents)],
+      ...(manual.platform !== null && manual.grand !== null
+        ? [
+            ["Recebido na plataforma (R$)", csvMoney(manual.platformCents ?? 0)],
+            ["Total geral (R$)", csvMoney(manual.grandCents ?? 0)],
+          ]
+        : []),
+    ]);
+  }
+
   blocks.push([
     ["Estornos"],
     ["Item", "Valor"],

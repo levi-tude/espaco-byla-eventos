@@ -4,6 +4,7 @@
  */
 
 import { formatMoney } from "@/lib/domain/service-fee";
+import { buildManualView, type ManualEntries, type ManualView } from "@/lib/reports/manual-entries";
 import {
   BUCKET_COLOR,
   BUCKET_LABEL,
@@ -358,6 +359,8 @@ export type ReportView = {
   refundRows: { label: string; value: string }[];
   refundMode: "full" | "simple" | "count";
   scopedNote: string | null;
+  /** "Recebido fora da plataforma". `null` = não mostrar (sem permissão, sem dados ou sem a função no banco). */
+  manual: ManualView | null;
 };
 
 function money(cents: number): string {
@@ -453,6 +456,8 @@ export function buildReportView(input: {
   organizer: OrganizerFinance | null;
   sessionId: string | null;
   sessionLabels: ReadonlyMap<string, string>;
+  /** Recebido fora da plataforma. Fora do repasse, da taxa e da tarifa; vai só no total geral. */
+  manual?: ManualEntries | null;
 }): ReportView {
   const selected = input.sessionId
     ? input.report.sessions.filter((session) => session.id === input.sessionId)
@@ -707,6 +712,19 @@ export function buildReportView(input: {
     refundRows.push({ label: "Ingressos estornados", value: String(scope.refundedTickets) });
   }
 
+  // Só quem já vê dinheiro. Admin vê a seção mesmo vazia (é onde lança); o dono só se houver linhas.
+  const manualVisible =
+    input.manual && input.money !== "none" && (input.money === "full" || input.manual.entries.length > 0);
+  const manualView =
+    input.manual && manualVisible
+      ? buildManualView({
+          manual: input.manual,
+          allowAccount: input.money === "full",
+          platformCents: closed ? closed.clientPaidCents : organizer ? organizer.clientPaidCents : null,
+          sessionLabels: input.sessionLabels,
+        })
+      : null;
+
   return {
     money: input.money,
     stateKind: state.kind,
@@ -756,5 +774,6 @@ export function buildReportView(input: {
     scopedNote: scoped
       ? "Lotação, portaria e pendentes são desta sessão. O dinheiro do evento continua o total."
       : null,
+    manual: manualView,
   };
 }
