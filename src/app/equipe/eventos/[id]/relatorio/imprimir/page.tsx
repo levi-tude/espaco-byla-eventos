@@ -6,7 +6,7 @@ import { Notice } from "@/components/ui/Notice";
 import { getFinanceAccess } from "@/lib/auth/finance-admin";
 import { requireStaffUser } from "@/lib/auth/staff-user";
 import { reportSessionId } from "@/lib/reports/chrome";
-import { loadEventReport, loadEventReportFinance, logEventReportExport } from "@/lib/reports/load";
+import { loadEventManualEntries, loadEventReport, loadEventReportFinance, logEventReportExport } from "@/lib/reports/load";
 import { createServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -38,6 +38,7 @@ export default async function RelatorioEquipeImprimirPage({ params, searchParams
   await logEventReportExport(supabase, staff.userId, event.id, "pdf");
   const sessionId = reportSessionId(loaded.report.sessions, typeof query.sessao === "string" ? query.sessao : undefined);
   const admin = finance ? await loadEventReportFinance(supabase, staff.userId, event.id) : null;
+  const manual = admin ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
 
   return (
     <ReportDocument
@@ -46,6 +47,7 @@ export default async function RelatorioEquipeImprimirPage({ params, searchParams
       backLabel="Voltar ao relatório"
       basePath={`/equipe/eventos/${event.id}/relatorio`}
       eventName={event.name}
+      manual={manual}
       money={admin ? "full" : "none"}
       organizer={null}
       printMode

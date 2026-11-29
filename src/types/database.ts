@@ -943,6 +943,23 @@ export type Database = {
         Args: { p_actor: string; p_event_id: string };
         Returns: Json;
       };
+      event_manual_entries_report: {
+        Args: { p_actor: string; p_event_id: string };
+        Returns: Json;
+      };
+      record_event_manual_entry: {
+        Args: {
+          p_account: string;
+          p_actor: string;
+          p_amount_cents: number;
+          p_description: string;
+          p_event_id: string;
+          p_kind: string;
+          p_note: string | null;
+          p_session_id: string | null;
+        };
+        Returns: string;
+      };
       log_event_report_export: {
         Args: { p_actor: string; p_event_id: string; p_format: string };
         Returns: undefined;

@@ -9,7 +9,7 @@ import { getActor, requireEventAccess } from "@/lib/auth/actor";
 import { UUID_PATTERN } from "@/lib/events/event-input";
 import { organizerAreaEnabled } from "@/lib/organizer/settings";
 import { reportSessionId } from "@/lib/reports/chrome";
-import { loadEventReport, loadEventReportOrganizer } from "@/lib/reports/load";
+import { loadEventManualEntries, loadEventReport, loadEventReportOrganizer } from "@/lib/reports/load";
 import { createServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -57,6 +57,7 @@ export default async function RelatorioOrganizadorPage({ params, searchParams }:
   }
 
   const organizer = await loadEventReportOrganizer(supabase, actor.userId, event.id);
+  const manual = organizer ? await loadEventManualEntries(supabase, actor.userId, event.id) : null;
   const sessionId = reportSessionId(
     loaded.report.sessions,
     typeof query.sessao === "string" ? query.sessao : undefined,
@@ -76,6 +77,7 @@ export default async function RelatorioOrganizadorPage({ params, searchParams }:
         backLabel="Voltar ao evento"
         basePath={`/organizador/eventos/${event.id}/relatorio`}
         eventName={event.name}
+        manual={manual}
         money={organizer ? "simple" : "none"}
         organizer={organizer}
         report={loaded.report}

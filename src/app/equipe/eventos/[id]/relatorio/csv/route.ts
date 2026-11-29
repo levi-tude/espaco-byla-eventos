@@ -2,7 +2,7 @@ import { getFinanceAccess } from "@/lib/auth/finance-admin";
 import { requireStaffUser } from "@/lib/auth/staff-user";
 import { reportHourLabel, reportSessionId } from "@/lib/reports/chrome";
 import { buildEventReportCsv } from "@/lib/reports/csv";
-import { loadEventReport, loadEventReportFinance, logEventReportExport } from "@/lib/reports/load";
+import { loadEventManualEntries, loadEventReport, loadEventReportFinance, logEventReportExport } from "@/lib/reports/load";
 import { buildReportView } from "@/lib/reports/model";
 import { createServerClient } from "@/lib/supabase/server";
 
@@ -31,6 +31,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
   const finance = await getFinanceAccess();
   const admin = finance ? await loadEventReportFinance(supabase, staff.userId, event.id) : null;
+  const manual = admin ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
   const sessionId = reportSessionId(loaded.report.sessions, new URL(request.url).searchParams.get("sessao") ?? undefined);
   const labels = new Map(loaded.report.sessions.map((session) => [session.id, reportHourLabel(session.startsAt)]));
   const view = buildReportView({
@@ -40,6 +41,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     organizer: null,
     sessionId,
     sessionLabels: labels,
+    manual,
   });
   await logEventReportExport(supabase, staff.userId, event.id, "csv");
 

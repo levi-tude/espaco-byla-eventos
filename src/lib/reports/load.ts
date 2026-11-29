@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { parseManualEntries, type ManualEntries } from "@/lib/reports/manual-entries";
 import {
   parseAdminFinance,
   parseEventReport,
@@ -19,7 +20,7 @@ function missingRpc(error: { code?: string | null; message?: string | null } | n
   const code = error.code ?? "";
   if (code === "PGRST202" || code === "42883") return true;
   const message = error.message ?? "";
-  return /event_report|log_event_report_export/.test(message) && /not find|does not exist|schema cache/i.test(message);
+  return /event_report|log_event_report_export|event_manual_entries/.test(message) && /not find|does not exist|schema cache/i.test(message);
 }
 
 export async function loadEventReport(
@@ -78,4 +79,24 @@ export async function logEventReportExport(
     return false;
   }
   return true;
+}
+
+/**
+ * Recebido fora da plataforma. `null` = não mostrar: sem permissão (secretaria, outro
+ * organizador), função ainda não aplicada no banco ou falha. O resto do relatório não depende disto.
+ */
+export async function loadEventManualEntries(
+  supabase: UserClient,
+  actorId: string,
+  eventId: string,
+): Promise<ManualEntries | null> {
+  const { data, error } = await supabase.rpc("event_manual_entries_report", {
+    p_actor: actorId,
+    p_event_id: eventId,
+  });
+  if (error) {
+    if (!missingRpc(error)) console.error("[relatorio] Falha ao ler o recebido fora da plataforma.", error.code);
+    return null;
+  }
+  return parseManualEntries(data);
 }
