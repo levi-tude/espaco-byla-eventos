@@ -12,10 +12,11 @@
 -- Não leva dado de nenhum evento: os lançamentos reais são inseridos à parte (fora do Git).
 --
 -- Acesso (só pelas funções abaixo; a tabela não tem leitura nem escrita direta):
---   event_manual_entries_report  admin e admin_dev veem tudo (com a conta de destino); o dono do
---                                evento vê linhas e totais SEM a conta de destino; secretaria,
---                                organizador de outro evento, anon e service_role não veem.
---   record_event_manual_entry    só Admin (admin_dev só lê). Lançamento imutável: correção é
+--   event_manual_entries_report  só o Admin vê tudo (com a conta de destino); o dono do evento
+--                                vê linhas e totais SEM a conta de destino; secretaria, a conta do
+--                                desenvolvedor (admin_dev), organizador de outro evento, anon e
+--                                service_role não veem.
+--   record_event_manual_entry    só Admin (admin_dev também não). Lançamento imutável: correção é
 --                                um novo lançamento do tipo "correcao" (valor com sinal) com motivo.
 --
 -- Voltar atrás (sem dados a preservar):
@@ -116,9 +117,8 @@ begin
   end if;
 
   if v_access = 'equipe' then
-    -- Só Admin (e admin_dev, que apenas lê). Secretaria não vê dinheiro.
-    if public.staff_finance_role(p_actor) is null
-       or public.staff_finance_role(p_actor) not in ('admin', 'admin_dev') then
+    -- Só o Admin. Secretaria e a conta do desenvolvedor (admin_dev) não veem estes dados.
+    if public.staff_finance_role(p_actor) is distinct from 'admin' then
       raise exception 'RELATORIO_ACESSO: Acesso não autorizado.';
     end if;
     v_full := true;

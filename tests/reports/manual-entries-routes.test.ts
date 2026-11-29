@@ -136,6 +136,15 @@ describe("planilha da equipe", () => {
     expect(csv).toContain("Total geral (R$);125,00");
   });
 
+  it("conta do desenvolvedor (admin_dev) nem pede o recebido fora e a planilha não tem o bloco", async () => {
+    mocks.getFinanceAccess.mockResolvedValue({ userId, isDeveloper: true });
+    mocks.loadEventManualEntries.mockResolvedValue(parseManualEntries(rows(true)));
+    const csv = await (await equipeCsv(request("/x/csv"), ctx)).text();
+    expect(mocks.loadEventManualEntries).not.toHaveBeenCalled();
+    expect(csv).not.toContain("fora da plataforma");
+    expect(csv).not.toContain(ACCOUNT);
+  });
+
   it("secretaria nem pede o recebido fora e a planilha não tem o bloco", async () => {
     const csv = await (await equipeCsv(request("/x/csv"), ctx)).text();
     expect(mocks.loadEventManualEntries).not.toHaveBeenCalled();

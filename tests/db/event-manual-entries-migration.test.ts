@@ -64,10 +64,11 @@ describe("migration do recebido fora da plataforma", () => {
     expect(sql).not.toMatch(/grant[^;]*to[^;]*\b(anon|service_role)\b/);
   });
 
-  it("leitura: admin vê a conta, dono vê sem a conta, secretaria e outros não veem", () => {
+  it("leitura: só o Admin vê a conta, o dono vê sem a conta, secretaria, desenvolvedor e outros não veem", () => {
     const report = section("event_manual_entries_report");
     expect(report).toContain("v_access = 'equipe'");
-    expect(report).toContain("public.staff_finance_role(p_actor) not in ('admin', 'admin_dev')");
+    expect(report).toContain("public.staff_finance_role(p_actor) is distinct from 'admin'");
+    expect(report).not.toContain("admin_dev");
     expect(report).toContain("elsif v_access = 'dono'");
     expect(report).toContain("else\n    raise exception 'relatorio_acesso");
     // a conta de destino só entra no ramo do Admin (v_full)

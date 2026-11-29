@@ -31,7 +31,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
   const finance = await getFinanceAccess();
   const admin = finance ? await loadEventReportFinance(supabase, staff.userId, event.id) : null;
-  const manual = admin ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
+  const manual = admin && finance && !finance.isDeveloper ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
   const sessionId = reportSessionId(loaded.report.sessions, new URL(request.url).searchParams.get("sessao") ?? undefined);
   const labels = new Map(loaded.report.sessions.map((session) => [session.id, reportHourLabel(session.startsAt)]));
   const view = buildReportView({
