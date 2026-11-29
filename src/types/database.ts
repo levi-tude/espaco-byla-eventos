@@ -1794,6 +1794,38 @@ export type Database = {
           signup_requests: number;
         }[];
       };
+      event_wrapped_ended: {
+        Args: { p_event_id: string };
+        Returns: boolean;
+      };
+      event_wrapped_due: {
+        Args: { p_event_id: string };
+        Returns: boolean;
+      };
+      event_wrapped_payload: {
+        Args: { p_event_id: string };
+        Returns: Json;
+      };
+      event_wrapped_status: {
+        Args: { p_event_id: string };
+        Returns: Json;
+      };
+      list_due_event_wrapped: {
+        Args: Record<PropertyKey, never>;
+        Returns: { event_id: string; organizer_id: string | null }[];
+      };
+      claim_event_wrapped_email: {
+        Args: { p_event_id: string; p_recipient_role: string };
+        Returns: string;
+      };
+      mark_event_wrapped_email_sent: {
+        Args: { p_event_id: string; p_recipient_role: string; p_recipient_user_id: string | null };
+        Returns: boolean;
+      };
+      release_event_wrapped_email: {
+        Args: { p_event_id: string; p_recipient_role: string };
+        Returns: boolean;
+      };
     };
     Enums: {
       order_status:
