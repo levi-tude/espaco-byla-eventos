@@ -38,7 +38,7 @@ export default async function RelatorioEquipeImprimirPage({ params, searchParams
   await logEventReportExport(supabase, staff.userId, event.id, "pdf");
   const sessionId = reportSessionId(loaded.report.sessions, typeof query.sessao === "string" ? query.sessao : undefined);
   const admin = finance ? await loadEventReportFinance(supabase, staff.userId, event.id) : null;
-  const manual = admin && finance && !finance.isDeveloper ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
+  const manual = admin ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
 
   return (
     <ReportDocument

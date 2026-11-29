@@ -68,7 +68,6 @@ describe("migration do recebido fora da plataforma", () => {
     const report = section("event_manual_entries_report");
     expect(report).toContain("v_access = 'equipe'");
     expect(report).toContain("public.staff_finance_role(p_actor) is distinct from 'admin'");
-    expect(report).not.toContain("admin_dev");
     expect(report).toContain("elsif v_access = 'dono'");
     expect(report).toContain("else\n    raise exception 'relatorio_acesso");
     // a conta de destino só entra no ramo do Admin (v_full)
@@ -104,5 +103,37 @@ describe("migration do recebido fora da plataforma", () => {
     expect(before.length).toBeGreaterThan(30);
     for (const action of before) expect(after).toContain(action);
     expect(after.filter((action) => !before.includes(action))).toEqual(["recebimento_fora_lancado"]);
+  });
+});
+
+describe("migration que devolve a leitura ao admin_dev", () => {
+  const FILE2 = "20261129120000_event_manual_entries_read_dev.sql";
+  const raw2 = readFileSync(join(__dirname, "..", "..", "supabase", "migrations", FILE2), "utf8");
+  const sql2 = raw2.replace(/--.*$/gm, "").toLowerCase();
+
+  it("só troca o corpo da função de leitura: sem tabela, sem dado, sem gravação", () => {
+    expect(sql2).toContain("create or replace function public.event_manual_entries_report(");
+    expect(sql2).not.toMatch(/create table|insert into|alter table|drop /);
+    expect(sql2).not.toContain("record_event_manual_entry");
+    expect(raw2).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  });
+
+  it("admin e admin_dev leem; secretaria não; dono não vê a conta de destino", () => {
+    expect(sql2).toContain("public.staff_finance_role(p_actor) not in ('admin', 'admin_dev')");
+    expect(sql2).toContain("elsif v_access = 'dono'");
+    expect(sql2.split("'destination_account'").length - 1).toBe(1);
+    expect(sql2.indexOf("when v_full then")).toBeLessThan(sql2.indexOf("'destination_account'"));
+    expect(sql2.indexOf("'destination_account'")).toBeLessThan(sql2.indexOf("else jsonb_build_object"));
+  });
+
+  it("segue security definer, confere a sessão e só authenticated executa", () => {
+    expect(sql2).toContain("security definer");
+    expect(sql2).toContain("set search_path = ''");
+    expect(sql2).toContain("auth.uid()");
+    expect(sql2).toContain("public.session_is_verified()");
+    expect(sql2).toContain("public.actor_event_access(p_actor, p_event_id)");
+    expect(sql2).toContain("revoke all on function public.event_manual_entries_report(uuid, uuid) from public, anon, authenticated, service_role;");
+    expect(sql2).toContain("grant execute on function public.event_manual_entries_report(uuid, uuid) to authenticated;");
+    expect(sql2).not.toMatch(/grant[^;]*to[^;]*\b(anon|service_role)\b/);
   });
 });

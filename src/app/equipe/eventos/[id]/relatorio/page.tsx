@@ -46,10 +46,10 @@ export default async function RelatorioEquipePage({ params, searchParams }: Prop
 
   const sessionId = reportSessionId(loaded.report.sessions, typeof query.sessao === "string" ? query.sessao : undefined);
   const admin = finance ? await loadEventReportFinance(supabase, staff.userId, event.id) : null;
-  // Recebido fora da plataforma: só o Admin lê (o banco recusa secretaria e a conta do desenvolvedor).
+  // Recebido fora da plataforma: admin e admin_dev leem (o banco recusa a secretaria). Só o Admin lança.
   // Sem a função no banco, a seção some.
-  const manual = admin && finance && !finance.isDeveloper ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
-  const canAddManual = Boolean(manual);
+  const manual = admin ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
+  const canAddManual = Boolean(manual && finance && !finance.isDeveloper);
   const basePath = `/equipe/eventos/${event.id}/relatorio`;
 
   return (
