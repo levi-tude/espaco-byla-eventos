@@ -56,6 +56,8 @@ $$;
 -- @@end event_wrapped_ended
 
 -- @@event_wrapped_due
+-- Automático só no D+1 e nos 7 dias seguintes, para um cron novo não disparar
+-- retrospectiva de evento antigo. O envio manual continua valendo depois disso.
 create or replace function public.event_wrapped_due(p_event_id uuid)
 returns boolean
 language sql
@@ -64,7 +66,8 @@ security definer
 set search_path = ''
 as $$
   select public.event_wrapped_ended(p_event_id)
-    and (now() at time zone 'America/Sao_Paulo')::date >= public.event_fee_due_date(p_event_id);
+    and (now() at time zone 'America/Sao_Paulo')::date >= public.event_fee_due_date(p_event_id)
+    and public.event_fee_due_date(p_event_id) >= (now() at time zone 'America/Sao_Paulo')::date - 7;
 $$;
 -- @@end event_wrapped_due
 

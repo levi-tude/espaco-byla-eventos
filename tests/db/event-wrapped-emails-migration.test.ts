@@ -52,10 +52,12 @@ describe("migration da retrospectiva por e-mail", () => {
     expect(payload).not.toContain("auth.uid()");
   });
 
-  it("o envio automático espera o d+1; o fim das sessões é à parte", () => {
+  it("o envio automático espera o d+1 e só vale por 7 dias; o fim das sessões é à parte", () => {
     expect(section("event_wrapped_ended")).toContain("coalesce(s.ends_at, s.starts_at) > now()");
-    expect(section("event_wrapped_due")).toContain("public.event_wrapped_ended(p_event_id)");
-    expect(section("event_wrapped_due")).toContain("public.event_fee_due_date(p_event_id)");
+    const due = section("event_wrapped_due");
+    expect(due).toContain("public.event_wrapped_ended(p_event_id)");
+    expect(due).toContain("public.event_fee_due_date(p_event_id)");
+    expect(due).toContain("::date - 7");
     expect(section("list_due_event_wrapped")).toContain("public.event_wrapped_due(e.id)");
   });
 

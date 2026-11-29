@@ -10,14 +10,22 @@ export function isSendableEmail(value: string | null | undefined): value is stri
   return Boolean(value && EMAIL_PATTERN.test(value));
 }
 
-/** Endereço da retrospectiva do Admin: o mesmo ALERT_EMAIL dos avisos da equipe. */
+/** Cópia do Admin da retrospectiva, se WRAPPED_ADMIN_EMAIL não estiver no ambiente. */
+export const DEFAULT_WRAPPED_ADMIN_EMAIL = "levidavitudesilva@gmail.com";
+
+/** WRAPPED_ADMIN_EMAIL, se válido; senão o endereço padrão do Admin. */
+export function wrappedAdminEmail(): string | null {
+  const dedicated = process.env.WRAPPED_ADMIN_EMAIL?.trim();
+  if (isSendableEmail(dedicated)) return dedicated;
+  return isSendableEmail(DEFAULT_WRAPPED_ADMIN_EMAIL) ? DEFAULT_WRAPPED_ADMIN_EMAIL : null;
+}
+
 export function wrappedEmailConfig(): WrappedEmailConfig | null {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM_EMAIL;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
-  const rawAdmin = process.env.ALERT_EMAIL?.trim();
   if (!apiKey || !from || !appUrl) return null;
-  return { apiKey, from, appUrl, adminEmail: isSendableEmail(rawAdmin) ? rawAdmin : null };
+  return { apiKey, from, appUrl, adminEmail: wrappedAdminEmail() };
 }
 
 export type SendWrappedEmailInput = {

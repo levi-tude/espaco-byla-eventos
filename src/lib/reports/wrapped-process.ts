@@ -100,8 +100,8 @@ async function resolveRecipients(
   if (config.adminEmail) {
     recipients.push({ role: "admin", to: config.adminEmail, userId: null });
   } else {
-    warning = "Falta o endereço da equipe (ALERT_EMAIL). O e-mail do Admin não entra nesta rodada.";
-    console.warn("[retrospectiva] ALERT_EMAIL não configurado; envio do Admin pulado.");
+    warning = "Falta um endereço válido do Admin (WRAPPED_ADMIN_EMAIL). O e-mail do Admin não entra nesta rodada.";
+    console.warn("[retrospectiva] Endereço do Admin inválido; envio do Admin pulado.");
   }
   if (payload.organizerId) {
     const to = await organizerEmail(admin, payload.organizerId);
