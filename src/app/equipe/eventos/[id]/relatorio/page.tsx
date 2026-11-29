@@ -3,12 +3,15 @@ import { notFound } from "next/navigation";
 
 import { AutoRefresh } from "@/components/equipe/AutoRefresh";
 import { ManualEntryButton } from "@/components/reports/ManualEntryButton";
+import { WrappedEmailButton } from "@/components/reports/WrappedEmailButton";
 import { ReportDocument } from "@/components/reports/ReportDocument";
 import { Notice } from "@/components/ui/Notice";
 import { getFinanceAccess } from "@/lib/auth/finance-admin";
 import { requireStaffUser } from "@/lib/auth/staff-user";
 import { reportHourLabel, reportSessionId } from "@/lib/reports/chrome";
 import { loadEventManualEntries, loadEventReport, loadEventReportFinance } from "@/lib/reports/load";
+import { loadWrappedStatus } from "@/lib/reports/wrapped-process";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -50,6 +53,7 @@ export default async function RelatorioEquipePage({ params, searchParams }: Prop
   // Sem a função no banco, a seção some.
   const manual = admin ? await loadEventManualEntries(supabase, staff.userId, event.id) : null;
   const canAddManual = Boolean(manual && finance && !finance.isDeveloper);
+  const wrapped = finance ? await loadWrappedStatus(createAdminClient(), event.id) : null;
   const basePath = `/equipe/eventos/${event.id}/relatorio`;
 
   return (
@@ -82,6 +86,18 @@ export default async function RelatorioEquipePage({ params, searchParams }: Prop
         organizer={null}
         report={loaded.report}
         sessionId={sessionId}
+        wrappedAction={
+          wrapped ? (
+            <WrappedEmailButton
+              eventId={event.id}
+              status={{
+                ended: wrapped.ended,
+                adminSentAt: wrapped.adminSentAt,
+                organizerSentAt: wrapped.organizerSentAt,
+              }}
+            />
+          ) : null
+        }
       />
     </>
   );

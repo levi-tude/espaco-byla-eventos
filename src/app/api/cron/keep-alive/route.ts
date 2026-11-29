@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { runSessionNotices } from "@/lib/notices/process";
 import { sweepOrphanCovers } from "@/lib/media/orphans";
+import { runSessionNotices } from "@/lib/notices/process";
 import { NOTICE_CRON_LIMIT } from "@/lib/notices/rules";
 import { runOrganizerFinanceDaily } from "@/lib/organizer/daily";
 import { captureMissingFees } from "@/lib/payments/capture-fee";
 import { getPaymentProvider } from "@/lib/payments/provider";
+import { runEventWrappedEmails } from "@/lib/reports/wrapped-process";
 import { bearerMatches } from "@/lib/security/bearer";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -81,6 +82,16 @@ export async function GET(request: Request) {
   // Depois das tarifas: devoluções dos organizadores e resumo da equipe (nunca lança).
   const finance = await runOrganizerFinanceDaily(supabase);
   if (finance.devolucoes > 0 || finance.resumo) console.warn("[keep-alive] avisos de repasse", finance);
+
+  // Retrospectiva por e-mail dos eventos que já passaram do D+1 (nunca lança).
+  try {
+    const wrapped = await runEventWrappedEmails(supabase);
+    if (wrapped.status === "ok" && (wrapped.sent > 0 || wrapped.failed > 0)) {
+      console.warn("[keep-alive] retrospectivas", wrapped);
+    }
+  } catch {
+    console.error("[keep-alive] falha ao enviar a retrospectiva dos eventos");
+  }
 
   // Por último: capas enviadas e nunca usadas (nunca lança; em dúvida, não apaga).
   try {

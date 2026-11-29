@@ -4,7 +4,23 @@ import { revalidatePath } from "next/cache";
 
 import { ActionError, type ActionResult, runAction } from "@/lib/action-result";
 import { FINANCE_ADMIN_MESSAGE, FINANCE_DEVELOPER_MESSAGE, requireFinanceAdmin } from "@/lib/auth/finance-admin";
+import { isUuid } from "@/lib/domain/ticket-types";
 import { normalizeManualInput } from "@/lib/reports/manual-entries";
+import {
+  WRAPPED_ALREADY_SENT,
+  WRAPPED_FAILED,
+  WRAPPED_IN_PROGRESS,
+  WRAPPED_INVALID_EVENT,
+  WRAPPED_NOT_CONFIGURED,
+  WRAPPED_NOT_ENDED,
+  WRAPPED_PARTIAL,
+  WRAPPED_PREVIEW_FALLBACK,
+  WRAPPED_SEND_FALLBACK,
+  WRAPPED_SENT_BOTH,
+  WRAPPED_SENT_REMAINING,
+} from "@/lib/reports/wrapped-messages";
+import { previewEventWrapped, sendEventWrapped } from "@/lib/reports/wrapped-process";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
 /** Recusa conhecida do banco vira mensagem para a tela; o resto fica genérico (e no log só o código). */
@@ -47,4 +63,62 @@ export async function addManualEntry(input: unknown): Promise<ActionResult> {
     revalidatePath(`/organizador/eventos/${value.eventId}/relatorio`);
     return undefined;
   }, "Não foi possível lançar o recebimento.");
+}
+
+
+export type WrappedPreviewData = {
+  ended: boolean;
+  warning: string | null;
+  letters: { role: "admin" | "organizador"; toMasked: string; subject: string; text: string }[];
+};
+
+export type WrappedSendData = { sent: number; failed: number; skipped: number; message: string };
+
+/**
+ * Mostra o texto da retrospectiva que iria para o Admin e para o organizador.
+ * Não envia e não registra nada. Admin e a conta do desenvolvedor podem ver.
+ */
+export async function previewWrappedEmail(eventId: unknown): Promise<ActionResult<WrappedPreviewData>> {
+  return runAction(async () => {
+    await requireFinanceAdmin({ write: false });
+    if (!isUuid(eventId)) throw new ActionError(WRAPPED_INVALID_EVENT);
+    const result = await previewEventWrapped(createAdminClient(), eventId);
+    if ("status" in result) {
+      if (result.status === "not_configured") throw new ActionError(WRAPPED_NOT_CONFIGURED);
+      throw new ActionError(WRAPPED_INVALID_EVENT);
+    }
+    return {
+      ended: result.payload.ended,
+      warning: result.warning,
+      letters: result.letters,
+    };
+  }, WRAPPED_PREVIEW_FALLBACK);
+}
+
+/**
+ * Envia a retrospectiva do evento (Admin + organizador dono). Idempotente:
+ * o que já foi enviado não se repete. Admin e a conta do desenvolvedor podem enviar.
+ */
+export async function sendWrappedEmail(eventId: unknown): Promise<ActionResult<WrappedSendData>> {
+  return runAction(async () => {
+    await requireFinanceAdmin({ write: false });
+    if (!isUuid(eventId)) throw new ActionError(WRAPPED_INVALID_EVENT);
+    const result = await sendEventWrapped(createAdminClient(), eventId, "manual");
+    if (result.status === "not_configured") throw new ActionError(WRAPPED_NOT_CONFIGURED);
+    if (result.status === "not_found") throw new ActionError(WRAPPED_INVALID_EVENT);
+    if (result.status === "not_ended") throw new ActionError(WRAPPED_NOT_ENDED);
+    if (result.status === "already_sent") throw new ActionError(WRAPPED_ALREADY_SENT);
+    if (result.status === "in_progress") throw new ActionError(WRAPPED_IN_PROGRESS);
+    if (result.sent === 0 && result.failed > 0) throw new ActionError(WRAPPED_FAILED);
+    const message =
+      result.failed > 0
+        ? WRAPPED_PARTIAL
+        : result.sent === 2
+          ? WRAPPED_SENT_BOTH
+          : result.sent === 1
+            ? WRAPPED_SENT_REMAINING
+            : WRAPPED_ALREADY_SENT;
+    revalidatePath(`/equipe/eventos/${eventId}/relatorio`);
+    return { sent: result.sent, failed: result.failed, skipped: result.skipped, message };
+  }, WRAPPED_SEND_FALLBACK);
 }

@@ -68,6 +68,7 @@ export function EventReportScreen({
   backLabel,
   printMode = false,
   manualAction = null,
+  wrappedAction = null,
 }: {
   eventName: string;
   whenLabel: string;
@@ -81,6 +82,8 @@ export function EventReportScreen({
   printMode?: boolean;
   /** Botão "Lançar recebimento fora da plataforma" (só a equipe Admin; some na impressão). */
   manualAction?: ReactNode;
+  /** Envio da retrospectiva por e-mail (só Admin, inclusive a conta do desenvolvedor). */
+  wrappedAction?: ReactNode;
 }) {
   const splitTotal = view.split
     ? view.split.organizerCents + view.split.netCents + view.split.providerCents
@@ -121,6 +124,7 @@ export function EventReportScreen({
           </ButtonLink>
         </div>
       </header>
+      {printMode || !wrappedAction ? null : <div className="no-print mt-4">{wrappedAction}</div>}
 
       {sessionLinks.length > 1 ? (
         <nav aria-label="Sessão do relatório" className="no-print mt-5 flex flex-wrap gap-2">

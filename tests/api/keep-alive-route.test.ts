@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   captureMissingFees: vi.fn(),
   runOrganizerFinanceDaily: vi.fn(),
   sweepOrphanCovers: vi.fn(),
+  runEventWrappedEmails: vi.fn(),
   provider: { name: "mercadopago" },
   queryError: null as unknown,
   purgeError: null as unknown,
@@ -18,6 +19,7 @@ vi.mock("@/lib/payments/capture-fee", () => ({ captureMissingFees: mocks.capture
 vi.mock("@/lib/payments/provider", () => ({ getPaymentProvider: () => mocks.provider }));
 vi.mock("@/lib/organizer/daily", () => ({ runOrganizerFinanceDaily: mocks.runOrganizerFinanceDaily }));
 vi.mock("@/lib/media/orphans", () => ({ sweepOrphanCovers: mocks.sweepOrphanCovers }));
+vi.mock("@/lib/reports/wrapped-process", () => ({ runEventWrappedEmails: mocks.runEventWrappedEmails }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
     const result = () => Promise.resolve({ data: [], error: mocks.queryError });
@@ -54,6 +56,7 @@ describe("GET /api/cron/keep-alive", () => {
     mocks.captureMissingFees.mockResolvedValue({ salvo: 1, falhou: 0, alertados: 0 });
     mocks.runOrganizerFinanceDaily.mockResolvedValue({ devolucoes: 0, resumo: false });
     mocks.sweepOrphanCovers.mockResolvedValue({ checked: 0, deleted: 0 });
+    mocks.runEventWrappedEmails.mockResolvedValue({ status: "ok", events: 0, sent: 0, failed: 0, skipped: 0 });
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -184,5 +187,37 @@ describe("GET /api/cron/keep-alive", () => {
     const response = await GET(request(`Bearer ${secret}`));
     expect(response.status).toBe(200);
     expect(order).toEqual(["repasses", "capas"]);
+  });
+
+  it("sem segredo certo não envia a retrospectiva", async () => {
+    await GET(request("Bearer errado"));
+    expect(mocks.runEventWrappedEmails).not.toHaveBeenCalled();
+  });
+
+  it("depois dos repasses, envia a retrospectiva dos eventos encerrados", async () => {
+    const order: string[] = [];
+    mocks.runOrganizerFinanceDaily.mockImplementation(async () => {
+      order.push("repasses");
+      return { devolucoes: 0, resumo: false };
+    });
+    mocks.runEventWrappedEmails.mockImplementation(async () => {
+      order.push("retrospectiva");
+      return { status: "ok", events: 1, sent: 2, failed: 0, skipped: 0 };
+    });
+    mocks.sweepOrphanCovers.mockImplementation(async () => {
+      order.push("capas");
+      return { checked: 0, deleted: 0 };
+    });
+    const response = await GET(request(`Bearer ${secret}`));
+    expect(response.status).toBe(200);
+    expect(order).toEqual(["repasses", "retrospectiva", "capas"]);
+  });
+
+  it("falha na retrospectiva não derruba o keep-alive nem a limpeza das capas", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.runEventWrappedEmails.mockRejectedValue(new Error("fora"));
+    const response = await GET(request(`Bearer ${secret}`));
+    expect(response.status).toBe(200);
+    expect(mocks.sweepOrphanCovers).toHaveBeenCalled();
   });
 });

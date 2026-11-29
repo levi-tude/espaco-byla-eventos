@@ -19,6 +19,7 @@ export function ReportDocument({
   printMode = false,
   manual = null,
   manualAction = null,
+  wrappedAction = null,
 }: {
   eventName: string;
   report: EventReport;
@@ -32,6 +33,7 @@ export function ReportDocument({
   printMode?: boolean;
   manual?: ManualEntries | null;
   manualAction?: ReactNode;
+  wrappedAction?: ReactNode;
 }) {
   const labels = new Map(report.sessions.map((session) => [session.id, reportHourLabel(session.startsAt)]));
   const view = buildReportView({
@@ -61,6 +63,7 @@ export function ReportDocument({
       eventName={eventName}
       printHref={`${basePath}/imprimir${query}`}
       manualAction={manualAction}
+      wrappedAction={wrappedAction}
       printMode={printMode}
       sessionLinks={links}
       updatedLabel={formatSessionTime(report.generatedAt)}
