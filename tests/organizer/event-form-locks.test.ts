@@ -117,6 +117,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   mocks.createEvent.mockResolvedValue({ ok: true, data: { id: EVENT_ID } });
   mocks.createOrganizerEvent.mockResolvedValue({ ok: true, data: { id: EVENT_ID } });
   mocks.updateOrganizerEvent.mockResolvedValue({ ok: true, data: undefined });
@@ -127,6 +128,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  window.localStorage.clear();
 });
 
 async function render(props: Parameters<typeof EventForm>[0]) {

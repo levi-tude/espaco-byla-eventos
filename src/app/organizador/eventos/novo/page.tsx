@@ -26,7 +26,7 @@ export default async function NovoEventoOrganizadorPage() {
         aprovar.
       </p>
       <div className="mt-6">
-        <EventForm area="organizador" />
+        <EventForm area="organizador" userId={actor.userId} />
       </div>
     </main>
   );

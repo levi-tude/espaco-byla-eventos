@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useState, useTransition } from "react";
+import { FormEvent, useMemo, useRef, useState, useTransition } from "react";
 
 import {
   createEvent,
@@ -46,13 +46,23 @@ import {
   ticketTypesFromState,
   TicketTypesEditor,
 } from "@/components/equipe/TicketTypesEditor";
+import { useEventFormDraft } from "@/components/equipe/use-event-form-draft";
 import { CHANGE_SENT_MESSAGE, RequestChangeDialog } from "@/components/organizer/RequestChangeDialog";
 import { Button } from "@/components/ui/Button";
 import { Field, TextAreaField } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Notice";
+import {
+  eventFormDraftSnapshot,
+  type EventFormDraftFields,
+  formatDraftSavedAt,
+  mergeDraftSessionsWithSaved,
+  rekeyRestoredDraft,
+} from "@/lib/events/form-draft";
 import type { LockedField } from "@/lib/organizer/post-approval";
 
 type EventFormProps = {
+  /** Quem está preenchendo: o rascunho fica só nesta conta, neste navegador. */
+  userId?: string | null;
   event?: {
     id: string;
     name: string;
@@ -70,19 +80,30 @@ type EventFormProps = {
   inReview?: boolean;
 };
 
-export function EventForm({ event, area = "equipe", lockedFields = [], inReview = false }: EventFormProps) {
+export function EventForm({
+  userId = null,
+  event,
+  area = "equipe",
+  lockedFields = [],
+  inReview = false,
+}: EventFormProps) {
   const router = useRouter();
   const organizer = area === "organizador";
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [coverBusy, setCoverBusy] = useState(false);
   const [changeTopic, setChangeTopic] = useState<string | null>(null);
-  const [ticketTypes, setTicketTypes] = useState(() =>
-    initialTicketTypesState(event?.ticketTypes),
-  );
-  const [drafts, setDrafts] = useState<SessionDraft[]>(() =>
-    initialSessionDrafts(event?.sessions),
-  );
+  const [name, setName] = useState(() => event?.name ?? "");
+  const [venue, setVenue] = useState(() => event?.venue ?? "");
+  const [description, setDescription] = useState(() => event?.description ?? "");
+  const [coverImageUrl, setCoverImageUrl] = useState(() => event?.coverImageUrl ?? "");
+  const [coverKey, setCoverKey] = useState(0);
+  const [coverNeedsReselect, setCoverNeedsReselect] = useState(false);
+  const [accessCodeNeedsReselect, setAccessCodeNeedsReselect] = useState(false);
+  const [ticketTypes, setTicketTypes] = useState(() => initialTicketTypesState(event?.ticketTypes));
+  const [drafts, setDrafts] = useState<SessionDraft[]>(() => initialSessionDrafts(event?.sessions));
+  const restoreKeySeq = useRef(0);
+  const [baseline, setBaseline] = useState<string | null>(null);
   // Depois de salvar (ou se outra pessoa da equipe mudar o evento), o editor
   // recomeça do banco: tipo e sessão novos já salvos precisam do id para não
   // serem recriados. Vendas ficam de fora da chave para a atualização
@@ -109,11 +130,68 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
     ),
   ]);
   const [loadedKey, setLoadedKey] = useState(savedKey);
-  if (loadedKey !== savedKey) {
+  const fields = useMemo<EventFormDraftFields>(
+    () => ({
+      name,
+      venue,
+      description,
+      ticketTypes,
+      sessions: drafts,
+      coverImageUrl,
+      coverNeedsReselect,
+      accessCodeNeedsReselect:
+        accessCodeNeedsReselect || ticketTypes.customs.some((row) => row.unlockCodeDraft.trim() !== ""),
+    }),
+    [name, venue, description, ticketTypes, drafts, coverImageUrl, coverNeedsReselect, accessCodeNeedsReselect],
+  );
+  const resetting = loadedKey !== savedKey;
+  if (resetting) {
+    const nextTypes = initialTicketTypesState(event?.ticketTypes);
+    const nextDrafts = initialSessionDrafts(event?.sessions);
+    const nextName = event?.name ?? "";
+    const nextVenue = event?.venue ?? "";
+    const nextDescription = event?.description ?? "";
+    const nextCover = event?.coverImageUrl ?? "";
     setLoadedKey(savedKey);
-    setTicketTypes(initialTicketTypesState(event?.ticketTypes));
-    setDrafts(initialSessionDrafts(event?.sessions));
+    setName(nextName);
+    setVenue(nextVenue);
+    setDescription(nextDescription);
+    setCoverImageUrl(nextCover);
+    setCoverNeedsReselect(false);
+    setAccessCodeNeedsReselect(false);
+    setCoverKey((key) => key + 1);
+    setTicketTypes(nextTypes);
+    setDrafts(nextDrafts);
+    setBaseline(
+      eventFormDraftSnapshot({
+        name: nextName,
+        venue: nextVenue,
+        description: nextDescription,
+        ticketTypes: nextTypes,
+        sessions: nextDrafts,
+        coverImageUrl: nextCover,
+        coverNeedsReselect: false,
+        accessCodeNeedsReselect: false,
+      }),
+    );
   }
+
+  const snapshot = eventFormDraftSnapshot(fields);
+  if (baseline === null && !resetting) {
+    setBaseline(snapshot);
+  }
+  const isDirty =
+    !resetting &&
+    (snapshot !== (baseline ?? snapshot) ||
+      ticketTypes.customs.some((row) => row.unlockCodeDraft.trim() !== ""));
+
+  const draft = useEventFormDraft({
+    userId,
+    scope: event?.id ?? "new",
+    enabled: !inReview,
+    fields,
+    isDirty,
+  });
 
   const types = draftTypesFromState(ticketTypes);
   const single = drafts.length === 1;
@@ -126,7 +204,7 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
 
   const typeLocks: TicketTypeLocks | undefined = organizer
     ? {
-        types: new Set(drafts.flatMap((draft) => [...lockedPriceKeys(draft)])),
+        types: new Set(drafts.flatMap((session) => [...lockedPriceKeys(session)])),
         prices: single ? lockedPriceKeys(only) : new Set(),
         limits: single ? lockedLimitKeys(only) : new Set(),
       }
@@ -138,7 +216,7 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
 
   function updateOnly(patch: Partial<SessionDraft>) {
     setDrafts((current) =>
-      current.map((draft, index) => (index === 0 ? { ...draft, ...patch } : draft)),
+      current.map((session, index) => (index === 0 ? { ...session, ...patch } : session)),
     );
   }
 
@@ -146,16 +224,39 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
     get: (key: string) => priceDraftFor(only, key),
     set: (key: string, patch: Partial<PriceDraft>) =>
       setDrafts((current) =>
-        current.map((draft, index) =>
+        current.map((session, index) =>
           index === 0
             ? {
-                ...draft,
-                prices: { ...draft.prices, [key]: { ...priceDraftFor(draft, key), ...patch } },
+                ...session,
+                prices: { ...session.prices, [key]: { ...priceDraftFor(session, key), ...patch } },
               }
-            : draft,
+            : session,
         ),
       ),
   };
+
+  function handleRestore() {
+    const stored = draft.restore();
+    if (!stored) return;
+    restoreKeySeq.current += 1;
+    const makeKey = (prefix: string) => {
+      restoreKeySeq.current += 1;
+      return `${prefix}-${restoreKeySeq.current}`;
+    };
+    const rekeyed = rekeyRestoredDraft(stored, makeKey);
+    setName(stored.name);
+    setVenue(stored.venue);
+    setDescription(stored.description);
+    setTicketTypes(rekeyed.ticketTypes);
+    setDrafts(
+      event ? mergeDraftSessionsWithSaved(rekeyed.sessions, initialSessionDrafts(event.sessions)) : rekeyed.sessions,
+    );
+    setCoverImageUrl(stored.coverImageUrl);
+    setCoverNeedsReselect(stored.coverNeedsReselect);
+    setAccessCodeNeedsReselect(stored.accessCodeNeedsReselect);
+    setCoverKey((key) => key + 1);
+    setMessage(null);
+  }
 
   function handleSubmit(formEvent: FormEvent<HTMLFormElement>) {
     formEvent.preventDefault();
@@ -167,8 +268,8 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
       setMessage({ ok: false, text: typesInput.error });
       return;
     }
-    for (const [index, draft] of drafts.entries()) {
-      const checks = draftChecks(draft, types, single);
+    for (const [index, session] of drafts.entries()) {
+      const checks = draftChecks(session, types, single);
       const problem = checks.quotaProblem ?? checks.limitProblem;
       if (problem) {
         setMessage({ ok: false, text: single ? problem : `Sessão ${index + 1}: ${problem}` });
@@ -189,14 +290,13 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
       if (!ok) return;
     }
 
-    const data = new FormData(formEvent.currentTarget);
     const input: EventInput = {
-      name: String(data.get("name") ?? ""),
-      venue: String(data.get("venue") ?? ""),
-      description: String(data.get("description") ?? ""),
+      name,
+      venue,
+      description,
       ticketTypes: typesInput.types,
       sessions: sessions.sessions,
-      coverImageUrl: String(data.get("coverImageUrl") ?? ""),
+      coverImageUrl,
     };
 
     startTransition(async () => {
@@ -206,11 +306,13 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
             ? await updateOrganizerEvent(event.id, input)
             : await updateEvent(event.id, input);
           if (!result.ok) return setMessage({ ok: false, text: result.error });
+          draft.clearAfterSave();
           setMessage({ ok: true, text: "Alterações salvas." });
           router.refresh();
         } else {
           const result = organizer ? await createOrganizerEvent(input) : await createEvent(input);
           if (!result.ok) return setMessage({ ok: false, text: result.error });
+          draft.clearAfterSave();
           router.push(`${organizer ? "/organizador" : "/equipe"}/eventos/${result.data.id}`);
         }
       } catch {
@@ -235,6 +337,29 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
 
   return (
     <>
+      {draft.offer ? (
+        <Notice className="mb-4" tone="info">
+          <p>Encontramos um rascunho salvo em {formatDraftSavedAt(draft.offer.savedAt)}.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button onClick={handleRestore} type="button">
+              Restaurar
+            </Button>
+            <Button onClick={draft.discard} type="button" variant="secondary">
+              Descartar
+            </Button>
+          </div>
+        </Notice>
+      ) : null}
+
+      {coverNeedsReselect || accessCodeNeedsReselect ? (
+        <Notice className="mb-4" tone="warning">
+          {coverNeedsReselect ? <p>A imagem da capa precisa ser escolhida de novo.</p> : null}
+          {accessCodeNeedsReselect ? (
+            <p>Se você tinha digitado um código de acesso, digite de novo.</p>
+          ) : null}
+        </Notice>
+      ) : null}
+
       <form
         className="@container grid gap-6 rounded-2xl border border-byla-border bg-byla-surface p-4 sm:p-6"
         onSubmit={handleSubmit}
@@ -244,11 +369,12 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
             <div className="grid gap-2 @lg:col-span-2">
               <Field
                 className={LOCKED_FIELD_CLASS}
-                defaultValue={event?.name}
                 label="Nome"
                 name="name"
+                onChange={(formEvent) => setName(formEvent.target.value)}
                 readOnly={nameLocked}
                 required
+                value={name}
               />
               {nameLocked ? (
                 <LockedNote onRequestChange={requestFor("Nome do evento")}>
@@ -266,11 +392,12 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
             <div className="grid gap-2 @lg:col-span-2">
               <Field
                 className={LOCKED_FIELD_CLASS}
-                defaultValue={event?.venue}
                 label="Local"
                 name="venue"
+                onChange={(formEvent) => setVenue(formEvent.target.value)}
                 readOnly={venueLocked}
                 required
+                value={venue}
               />
               {venueLocked ? (
                 <LockedNote onRequestChange={requestFor("Local")}>
@@ -315,12 +442,20 @@ export function EventForm({ event, area = "equipe", lockedFields = [], inReview 
             />
           )}
 
-          <TextAreaField defaultValue={event?.description} label="Descrição" name="description" />
+          <TextAreaField
+            label="Descrição"
+            name="description"
+            onChange={(formEvent) => setDescription(formEvent.target.value)}
+            value={description}
+          />
 
           <CoverField
             allowLink={!organizer}
-            defaultValue={event?.coverImageUrl ?? null}
+            defaultValue={coverImageUrl || null}
+            key={coverKey}
             onBusyChange={setCoverBusy}
+            onPendingFileChange={setCoverNeedsReselect}
+            onUrlChange={setCoverImageUrl}
           />
         </fieldset>
 

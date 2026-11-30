@@ -456,6 +456,7 @@ export default async function EventoOrganizadorPage({ params, searchParams }: Pr
               ) : (
                 <EventForm
                   area="organizador"
+                  userId={actor.userId}
                   event={{
                     id: event.id,
                     name: event.name,

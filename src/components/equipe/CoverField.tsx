@@ -18,6 +18,10 @@ type CoverFieldProps = {
   onBusyChange: (busy: boolean) => void;
   /** `false` esconde "Colar link": a capa só entra pelo envio de imagem (o servidor também recusa link). */
   allowLink?: boolean;
+  /** URL já enviada ou colada (arquivo local não entra aqui). */
+  onUrlChange?: (url: string) => void;
+  /** true enquanto a foto escolhida ainda não foi enviada (recorte). */
+  onPendingFileChange?: (pending: boolean) => void;
 };
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -25,7 +29,7 @@ const tabClass =
   "min-h-11 flex-1 rounded-lg border border-byla-border px-4 text-base font-medium text-byla-muted transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-byla-blue aria-pressed:border-byla-link aria-pressed:bg-byla-overlay aria-pressed:text-foreground sm:flex-none";
 const secondaryButtonClass = buttonClasses({ variant: "secondary" });
 
-export function CoverField({ defaultValue, onBusyChange, allowLink = true }: CoverFieldProps) {
+export function CoverField({ defaultValue, onBusyChange, allowLink = true, onUrlChange, onPendingFileChange }: CoverFieldProps) {
   const [url, setUrl] = useState(defaultValue ?? "");
   const [mode, setMode] = useState<"upload" | "link">(
     allowLink && defaultValue && !isOwnMediaUrl(supabaseUrl, defaultValue) ? "link" : "upload",
@@ -35,17 +39,28 @@ export function CoverField({ defaultValue, onBusyChange, allowLink = true }: Cov
   const [pending, setPending] = useState<{ file: File; src: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  function updateUrl(next: string) {
+    setUrl(next);
+    onUrlChange?.(next);
+  }
+
   function handleFile(file: File | undefined) {
     if (fileInput.current) fileInput.current.value = "";
     if (!file) return;
     if (!isImageContentType(file.type)) return setError(INVALID_IMAGE_TYPE_MESSAGE);
     setError(null);
+    onPendingFileChange?.(true);
     setPending({ file, src: URL.createObjectURL(file) });
   }
 
   function closeCrop() {
     if (pending) URL.revokeObjectURL(pending.src);
     setPending(null);
+  }
+
+  function cancelCrop() {
+    closeCrop();
+    onPendingFileChange?.(false);
   }
 
   async function handleCrop(area: CropArea) {
@@ -57,8 +72,12 @@ export function CoverField({ defaultValue, onBusyChange, allowLink = true }: Cov
     const result = await uploadImage(file, "cover", { crop: area });
     setUploading(false);
     onBusyChange(false);
-    if (!result.ok) return setError(result.error);
-    setUrl(publicMediaUrl(supabaseUrl, result.path));
+    if (!result.ok) {
+      onPendingFileChange?.(false);
+      return setError(result.error);
+    }
+    updateUrl(publicMediaUrl(supabaseUrl, result.path));
+    onPendingFileChange?.(false);
   }
 
   return (
@@ -94,7 +113,7 @@ export function CoverField({ defaultValue, onBusyChange, allowLink = true }: Cov
           inputMode="url"
           name="coverImageUrl"
           spellCheck={false}
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => updateUrl(event.target.value)}
           placeholder="https://..."
           type="url"
           value={url}
@@ -131,7 +150,7 @@ export function CoverField({ defaultValue, onBusyChange, allowLink = true }: Cov
                 <button
                   className={secondaryButtonClass}
                   disabled={uploading}
-                  onClick={() => setUrl("")}
+                  onClick={() => updateUrl("")}
                   type="button"
                 >
                   Remover
@@ -166,7 +185,7 @@ export function CoverField({ defaultValue, onBusyChange, allowLink = true }: Cov
       {pending ? (
         <CoverCropDialog
           key={pending.src}
-          onCancel={closeCrop}
+          onCancel={cancelCrop}
           onConfirm={handleCrop}
           src={pending.src}
         />
