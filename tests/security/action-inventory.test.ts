@@ -61,7 +61,7 @@ describe("inventário: toda ação e rota confere acesso dentro dela", () => {
     const source = readFileSync(file, "utf8");
     const bodies = functionBodies(source);
     const exported = [...source.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]);
-    const isPublic = /[\\/](convite|quero-fazer-meu-evento|redefinir-senha)[\\/]/.test(file);
+    const isPublic = /[\\/](convite|quero-fazer-meu-evento|redefinir-senha|organizador[\\/]entrar)[\\/]/.test(file);
     const guards = isPublic ? PUBLIC_GUARDS : AUTH_GUARDS.concat(file.includes("check-in") ? ["readLoginState"] : []);
     for (const name of exported) {
       expect(reachesGuard(name, bodies, guards), `${name} não chama ${guards.join(" / ")}`).toBe(true);
