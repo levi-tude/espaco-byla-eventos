@@ -252,4 +252,28 @@ describe("rascunho automático do EventForm", () => {
     });
     expect(pageText()).not.toMatch(/Encontramos um rascunho salvo/);
   });
+
+  it("edição: recarregar a página não apaga o que foi mudado", async () => {
+    const event = {
+      id: EVENT_ID,
+      name: "Peça Y",
+      venue: "Espaço Byla",
+      description: "Antiga.",
+      ticketTypes: [],
+      sessions: [],
+      coverImageUrl: null,
+    };
+    await render({ event });
+    await type(field("Nome"), "A Loja Mágica de Brinquedos");
+    await type(field("Descrição"), "Nova descrição.");
+    await flushDraft();
+    expect(window.localStorage.getItem(eventFormDraftKey(USER_A, EVENT_ID)!)).not.toBeNull();
+    expect(window.localStorage.getItem(eventFormDraftKey(USER_A, "new")!)).toBeNull();
+
+    await remount({ event });
+    expect(field("Nome").value).toBe("Peça Y");
+    await click(buttons("Restaurar")[0]);
+    expect(field("Nome").value).toBe("A Loja Mágica de Brinquedos");
+    expect(field("Descrição").value).toBe("Nova descrição.");
+  });
 });

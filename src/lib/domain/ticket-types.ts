@@ -33,17 +33,18 @@ export const TICKET_TYPE_LIMITS = {
   maxUnits: 100_000,
 } as const;
 
-const RESERVED_NAMES = new Set([
-  "cortesia",
-  "bônus",
-  "bonus",
-  "inteira",
-  "meia",
-  "meia-entrada",
-  "meia entrada",
-  "casadinha",
-  "pacote família",
-  "pacote familia",
+/** Nome reservado → tipo pronto dono do nome (`null` = sempre reservado, ex.: cortesia). */
+const RESERVED_NAMES = new Map<string, TicketPreset | null>([
+  ["cortesia", null],
+  ["bônus", null],
+  ["bonus", null],
+  ["inteira", "inteira"],
+  ["meia", "meia"],
+  ["meia-entrada", "meia"],
+  ["meia entrada", "meia"],
+  ["casadinha", "casadinha"],
+  ["pacote família", "familia"],
+  ["pacote familia", "familia"],
 ]);
 
 const UUID_PATTERN =
@@ -61,10 +62,29 @@ function normalizedName(name: string) {
   return name.trim().toLocaleLowerCase("pt-BR");
 }
 
-/** Nomes dos tipos prontos e da cortesia não valem para tipos criados pela equipe. */
-export function isReservedTypeName(name: string): boolean {
-  return RESERVED_NAMES.has(normalizedName(name));
+/**
+ * Nome de tipo pronto/cortesia em tipo novo. O nome de um tipo pronto só fica livre
+ * quando esse tipo pronto não está à venda no evento (`enabledPresets`), para o
+ * comprador nunca ver dois tipos com o mesmo nome.
+ */
+export function isReservedTypeName(
+  name: string,
+  enabledPresets: Iterable<TicketPreset> = TICKET_PRESETS.map((p) => p.preset),
+): boolean {
+  const key = normalizedName(name);
+  if (!RESERVED_NAMES.has(key)) return false;
+  const owner = RESERVED_NAMES.get(key) ?? null;
+  return owner === null || new Set(enabledPresets).has(owner);
 }
+
+function reservedTypeNameError(name: string): string {
+  const owner = RESERVED_NAMES.get(normalizedName(name));
+  if (owner === undefined || owner === null) {
+    return `O nome “${name}” é reservado. Use outro nome para o tipo novo.`;
+  }
+  return `O nome “${name}” é de um tipo pronto que está à venda. Desmarque o tipo pronto ou use outro nome para o tipo novo.`;
+}
+
 
 /** "Casadinha — Inteira"; quando o nome já é a categoria, só "Inteira". */
 export function ticketTypeLabel(name: string | null | undefined, kind: TicketKind): string {
@@ -157,6 +177,12 @@ export function normalizeTicketTypes(input: unknown): NormalizeResult {
   const presets = new Set<string>();
   const names = new Set<string>();
   const ids = new Set<string>();
+  const enabledPresets = input
+    .map((raw) =>
+      raw && typeof raw === "object" ? presetDefinition((raw as { preset?: unknown }).preset) : null,
+    )
+    .filter((definition): definition is PresetDefinition => definition !== null)
+    .map((definition) => definition.preset);
 
   for (const raw of input) {
     if (!raw || typeof raw !== "object") {
@@ -176,10 +202,10 @@ export function normalizeTicketTypes(input: unknown): NormalizeResult {
           error: `Informe o nome de cada tipo novo (até ${TICKET_TYPE_LIMITS.nameMaxLength} caracteres).`,
         };
       }
-      if (isReservedTypeName(name)) {
+      if (isReservedTypeName(name, enabledPresets)) {
         return {
           ok: false,
-          error: `O nome “${name}” é de um tipo pronto. Use outro nome para o tipo novo.`,
+          error: reservedTypeNameError(name),
         };
       }
     }
@@ -275,7 +301,7 @@ export function ticketTypesErrorMessage(message: string | undefined): string | n
   if (repeated) return `Há dois tipos com o nome “${repeated[1].trim()}”.`;
   const reserved = message.match(/TIPOS_NOME_RESERVADO:(.+)$/);
   if (reserved) {
-    return `O nome “${reserved[1].trim()}” é de um tipo pronto. Use outro nome para o tipo novo.`;
+    return reservedTypeNameError(reserved[1].trim());
   }
   if (message.includes("TIPOS_DESATUALIZADO")) {
     return "Os tipos de ingresso mudaram enquanto você editava. Recarregue a página e tente de novo.";

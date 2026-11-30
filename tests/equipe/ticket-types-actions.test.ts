@@ -161,7 +161,7 @@ describe("criar evento com sessões", () => {
     mocks.adminRpc.mockResolvedValue({ error: { message: "TIPOS_NOME_RESERVADO:Inteira" } });
     expect(await createEvent(input)).toEqual({
       ok: false,
-      error: "O nome “Inteira” é de um tipo pronto. Use outro nome para o tipo novo.",
+      error: "O nome “Inteira” é de um tipo pronto que está à venda. Desmarque o tipo pronto ou use outro nome para o tipo novo.",
     });
     expect(mocks.deleteEq).toHaveBeenCalledWith("id", "evento-novo");
   });
