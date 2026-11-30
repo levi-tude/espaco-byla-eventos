@@ -25,6 +25,7 @@ import type { Tone } from "@/components/ui/tone";
 import { eventDateFormatter } from "@/lib/datetime";
 import {
   COURTESY_PROVIDER,
+  canShowOrderRefund,
   refundBlock,
   refundBlockMessage,
 } from "@/lib/domain/refund";
@@ -788,8 +789,13 @@ function TicketActions({
     ticket.kind === "cortesia" || ticket.paymentProvider === COURTESY_PROVIDER;
   const canCancel = isCourtesy && ticket.status === "pago";
   const showResend = ticket.orderStatus === "pago" && isFirstRowOfOrder;
-  const showRefund =
-    !isCourtesy && ticket.orderStatus === "pago" && valid && isFirstRowOfOrder && order;
+  const showRefund = canShowOrderRefund({
+    isCourtesy,
+    orderStatus: ticket.orderStatus,
+    ticketStatus: ticket.status,
+    isFirstRowOfOrder,
+    hasOrder: Boolean(order),
+  });
   const block = order
     ? refundBlock({
         paymentProvider: ticket.paymentProvider,
@@ -874,7 +880,7 @@ function TicketActions({
           Cancelar cortesia
         </button>
       ) : null}
-      {showRefund ? (
+      {showRefund && order ? (
         <RefundOrderButton
           blockedMessage={block ? refundBlockMessage(block) : null}
           onDone={onRefundDone}
