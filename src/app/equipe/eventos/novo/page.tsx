@@ -3,8 +3,12 @@ import { Images } from "lucide-react";
 import { EventForm } from "@/components/equipe/EventForm";
 import { BackLink } from "@/components/ui/BackLink";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { requireStaffUser } from "@/lib/auth/staff-user";
 
-export default function NovoEventoPage() {
+export default async function NovoEventoPage() {
+  // O layout da equipe já exige login; sem usuário, só não guarda rascunho.
+  const staff = await requireStaffUser().catch(() => null);
+
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-2 sm:px-6 sm:pt-4">
       <BackLink href="/equipe">Eventos</BackLink>
@@ -14,7 +18,7 @@ export default function NovoEventoPage() {
       <p className="mb-6 mt-1 text-base text-byla-muted">
         Cadastre as informações, escolha os tipos de ingresso à venda e defina os preços.
       </p>
-      <EventForm />
+      <EventForm userId={staff?.userId ?? null} />
       <EmptyState
         className="mt-6"
         description="Salve o evento para adicionar fotos à galeria."

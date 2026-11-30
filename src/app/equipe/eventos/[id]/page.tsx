@@ -139,6 +139,7 @@ export default async function EventoEquipePage({
     { data: refunds },
     { data: orderRows },
     finance,
+    staffUser,
   ] = await Promise.all([
     supabase.rpc("is_staff"),
     supabase.from("events").select("*").eq("id", id).maybeSingle(),
@@ -185,6 +186,7 @@ export default async function EventoEquipePage({
       .order("created_at", { ascending: false }),
     supabase.from("orders").select("session_id, status, expires_at").eq("event_id", id),
     getFinanceAccess(),
+    requireStaffUser().catch(() => null),
   ]);
 
   if (!isStaff || !event) notFound();
@@ -814,6 +816,7 @@ export default async function EventoEquipePage({
             </h2>
             <div className="mt-3 grid gap-6">
               <EventForm
+                userId={staffUser?.userId ?? null}
                 event={{
                   id: event.id,
                   name: event.name,
