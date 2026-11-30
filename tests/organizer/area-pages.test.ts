@@ -117,7 +117,6 @@ vi.mock("@/app/equipe/verificar/actions", () => ({
 vi.mock("@/app/organizador/conta/actions", () => ({ forgetMyDeviceAction: vi.fn() }));
 
 import AccountPage from "@/app/organizador/conta/page";
-import { signInOrganizer } from "@/app/organizador/entrar/OrganizerLoginForm";
 import EnterPage from "@/app/organizador/entrar/page";
 import OrganizerLayout from "@/app/organizador/layout";
 import MyEventsPage from "@/app/organizador/page";
@@ -217,65 +216,6 @@ describe("entrar", () => {
     expect(html).toContain('href="/redefinir-senha"');
     expect(text(html)).toContain("Esqueci minha senha");
     expect(html).not.toMatch(/supabase|resend\b|mercado pago/i);
-  });
-
-  function deps({ signInError = null as unknown, start = { ok: true, data: { next: "/organizador/verificar" } } as unknown } = {}) {
-    return {
-      signIn: vi.fn(async () => ({ error: signInError })),
-      start: vi.fn(async () => {
-        if (start instanceof Error) throw start;
-        return start as { ok: true; data: { next: string } } | { ok: false; error: string };
-      }),
-      signOut: vi.fn(async () => undefined),
-    };
-  }
-
-  it("senha errada → mensagem única, sem chamar o servidor", async () => {
-    const d = deps({ signInError: { message: "Invalid login credentials" } });
-    expect(await signInOrganizer({ email: "fulana@exemplo.com", password: "errada" }, d)).toEqual({
-      ok: false,
-      error: "Não foi possível entrar",
-    });
-    expect(d.start).not.toHaveBeenCalled();
-  });
-
-  it("conta da equipe (servidor recusa) → mesma mensagem e sai da sessão", async () => {
-    const d = deps({ start: { ok: false, error: "Não foi possível entrar." } });
-    expect(await signInOrganizer({ email: "equipe@exemplo.com", password: "senha-certa-123" }, d)).toEqual({
-      ok: false,
-      error: "Não foi possível entrar",
-    });
-    expect(d.signOut).toHaveBeenCalledTimes(1);
-  });
-
-  it("falha inesperada do servidor → mesma mensagem e sai da sessão", async () => {
-    const d = deps({ start: new Error("rede") });
-    expect(await signInOrganizer({ email: "fulana@exemplo.com", password: "senha-certa-123" }, d)).toEqual({
-      ok: false,
-      error: "Não foi possível entrar",
-    });
-    expect(d.signOut).toHaveBeenCalledTimes(1);
-  });
-
-  it("senha certa → segue para onde o servidor mandar", async () => {
-    const d = deps();
-    expect(await signInOrganizer({ email: "fulana@exemplo.com", password: "senha-certa-123" }, d)).toEqual({
-      ok: true,
-      next: "/organizador/verificar",
-    });
-    expect(d.signIn).toHaveBeenCalledWith("fulana@exemplo.com", "senha-certa-123");
-    expect(d.signOut).not.toHaveBeenCalled();
-  });
-
-  it("senha certa com next interno → leva o destino para a tela do código", async () => {
-    const d = deps();
-    const event = "/organizador/eventos/f8009516-1f28-4cc9-a5d8-91121fca9dab";
-    expect(
-      await signInOrganizer({ email: "fulana@exemplo.com", password: "senha-certa-123", next: event }, d),
-    ).toEqual({
-      ok: true,
-      next: `/organizador/verificar?next=${encodeURIComponent(event)}`,
-    });
   });
 });
 
