@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isReservedTypeName,
   normalizeTicketTypes,
   orderItemName,
   ticketTypeLabel,
@@ -154,15 +155,54 @@ describe("validação dos tipos do evento", () => {
     expect(normalizeTicketTypes([custom({ peoplePerUnit: 0 })])).toMatchObject({ ok: false });
   });
 
-  it.each(["Inteira", "meia-entrada", "CASADINHA", "Pacote familia", "Cortesia", "Bônus", "Bonus"])(
-    "nome reservado “%s” não vale para tipo novo",
+  const allPresets = ["inteira", "meia", "casadinha", "familia"].map((preset) => ({
+    preset,
+    priceCents: 5000,
+    maxUnits: null,
+  }));
+
+  it.each(["Inteira", "meia-entrada", "CASADINHA", "Pacote familia", "Pacote Família"])(
+    "nome “%s” de tipo pronto à venda não vale para tipo novo",
     (name) => {
-      expect(normalizeTicketTypes([custom({ name })])).toEqual({
+      expect(normalizeTicketTypes([custom({ name }), ...allPresets])).toEqual({
         ok: false,
-        error: `O nome “${name}” é de um tipo pronto. Use outro nome para o tipo novo.`,
+        error: `O nome “${name}” é de um tipo pronto que está à venda. Desmarque o tipo pronto ou use outro nome para o tipo novo.`,
       });
     },
   );
+
+  it.each(["Cortesia", "Bônus", "Bonus"])("nome “%s” nunca vale para tipo novo", (name) => {
+    expect(normalizeTicketTypes([custom({ name })])).toMatchObject({ ok: false });
+  });
+
+  it("Pacote Família de 5 pessoas vale quando o pronto (4 pessoas) está desmarcado", () => {
+    const types = [
+      { preset: "inteira", priceCents: 6000, maxUnits: null },
+      { preset: "meia", priceCents: 3000, maxUnits: 20 },
+      { preset: "casadinha", priceCents: 10000, maxUnits: null },
+      custom({ name: "Pacote Família", peoplePerUnit: 5, priceCents: 22500 }),
+    ];
+    const result = normalizeTicketTypes(types);
+    expect(result).toMatchObject({ ok: true });
+    expect(result.ok && result.items[3]).toMatchObject({
+      name: "Pacote Família",
+      people_per_unit: 5,
+      price_cents: 22500,
+    });
+    // Ordem não importa: com o pronto marcado depois, recusa.
+    expect(
+      normalizeTicketTypes([...types, { preset: "familia", priceCents: 20000, maxUnits: null }]),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("isReservedTypeName só libera o nome do tipo pronto desmarcado", () => {
+    expect(isReservedTypeName("pacote família", ["inteira"])).toBe(false);
+    expect(isReservedTypeName("Inteira", ["inteira"])).toBe(true);
+    expect(isReservedTypeName("Meia entrada", ["inteira"])).toBe(false);
+    expect(isReservedTypeName("Bônus", [])).toBe(true);
+    expect(isReservedTypeName("Pacote família")).toBe(true);
+    expect(isReservedTypeName("Camarote", [])).toBe(false);
+  });
 
   it("recusa tipo pronto repetido, preset desconhecido, nome repetido e id adulterado", () => {
     const inteira = { preset: "inteira", priceCents: 5000, maxUnits: null };
@@ -201,7 +241,10 @@ describe("erros do banco ao salvar tipos", () => {
     expect(ticketTypesErrorMessage("TIPOS_CODIGO_SEM_LIMITE:Bolsista")).toContain(
       "Informe o limite de “Bolsista” em cada sessão",
     );
-    expect(ticketTypesErrorMessage("TIPOS_NOME_RESERVADO:Inteira")).toContain("tipo pronto");
+    expect(ticketTypesErrorMessage("TIPOS_NOME_RESERVADO:Inteira")).toBe(
+      "O nome “Inteira” é de um tipo pronto que está à venda. Desmarque o tipo pronto ou use outro nome para o tipo novo.",
+    );
+    expect(ticketTypesErrorMessage("TIPOS_NOME_RESERVADO:Cortesia")).toContain("é reservado");
     expect(ticketTypesErrorMessage("TIPOS_DESATUALIZADO")).toContain("Recarregue a página");
     expect(ticketTypesErrorMessage("TIPOS_OUTRO")).toBe(
       "Confira os tipos de ingresso e tente de novo.",
