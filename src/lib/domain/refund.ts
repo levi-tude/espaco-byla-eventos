@@ -37,6 +37,23 @@ export function refundBlockMessage(block: RefundBlock): string {
   return blockMessages[block];
 }
 
+/** O botão "Estornar pedido" na lista da equipe. O banco revalida. */
+export function canShowOrderRefund(input: {
+  isCourtesy: boolean;
+  orderStatus: string;
+  ticketStatus: string;
+  isFirstRowOfOrder: boolean;
+  hasOrder: boolean;
+}): boolean {
+  if (input.isCourtesy || !input.hasOrder || !input.isFirstRowOfOrder) return false;
+  if (input.orderStatus !== "pago") return false;
+  return (
+    input.ticketStatus === "pago" ||
+    input.ticketStatus === "check_in" ||
+    input.ticketStatus === "cancelado"
+  );
+}
+
 export function normalizeRefundReason(reason: unknown): string | null {
   if (typeof reason !== "string") return null;
   const trimmed = reason.trim();

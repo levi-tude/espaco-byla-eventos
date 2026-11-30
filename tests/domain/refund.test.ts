@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canShowOrderRefund,
   normalizeRefundReason,
   refundBlock,
   refundBlockMessage,
@@ -72,3 +73,31 @@ describe("refundRejectionMessage", () => {
     expect(message).toMatch(/recusou o estorno/);
   });
 });
+
+const refundVisible = {
+  isCourtesy: false,
+  orderStatus: "pago",
+  ticketStatus: "pago",
+  isFirstRowOfOrder: true,
+  hasOrder: true,
+};
+
+describe("canShowOrderRefund", () => {
+  it("mostra o botão em ingresso cancelado de pedido pago (troca de sessão)", () => {
+    expect(canShowOrderRefund({ ...refundVisible, ticketStatus: "cancelado" })).toBe(true);
+  });
+
+  it("continua mostrando em ingresso pago ou com check-in, se o pedido está pago", () => {
+    expect(canShowOrderRefund(refundVisible)).toBe(true);
+    expect(canShowOrderRefund({ ...refundVisible, ticketStatus: "check_in" })).toBe(true);
+  });
+
+  it("não mostra em cortesia, sem pedido, fora da primeira linha ou pedido que não está pago", () => {
+    expect(canShowOrderRefund({ ...refundVisible, isCourtesy: true })).toBe(false);
+    expect(canShowOrderRefund({ ...refundVisible, hasOrder: false })).toBe(false);
+    expect(canShowOrderRefund({ ...refundVisible, isFirstRowOfOrder: false })).toBe(false);
+    expect(canShowOrderRefund({ ...refundVisible, orderStatus: "estornado" })).toBe(false);
+    expect(canShowOrderRefund({ ...refundVisible, ticketStatus: "estornado" })).toBe(false);
+  });
+});
+
