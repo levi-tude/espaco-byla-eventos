@@ -1,5 +1,6 @@
 import "server-only";
 
+import { BUYER_EMAIL_PATTERN } from "@/lib/domain/email";
 import type { SessionNoticeEmailContent } from "@/lib/email/session-notice-template";
 import { parseDailyQuota } from "@/lib/notices/rules";
 
@@ -11,15 +12,13 @@ export type SessionNoticeEmailConfig = {
   replyTo: string | null;
 };
 
-const EMAIL_PATTERN = /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[^\s@<>]{2,24}$/;
-
 export function sessionNoticeEmailConfig(): SessionNoticeEmailConfig | null {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM_EMAIL;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
   if (!apiKey || !from || !appUrl) return null;
   const contact = process.env.PRIVACY_CONTACT_EMAIL?.trim();
-  return { apiKey, from, appUrl, replyTo: contact && EMAIL_PATTERN.test(contact) ? contact : null };
+  return { apiKey, from, appUrl, replyTo: contact && BUYER_EMAIL_PATTERN.test(contact) ? contact : null };
 }
 
 export type SendSessionNoticeInput = {

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   availability: { data: null as unknown, error: null as unknown },
   orderError: { message: "" },
+  emailDomainAcceptsMail: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -18,6 +19,9 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/payments/provider", () => ({
   getPaymentProvider: () => ({ name: "mercadopago" }),
 }));
+vi.mock("@/lib/email/check-email-domain", () => ({
+  emailDomainAcceptsMail: mocks.emailDomainAcceptsMail,
+}));
 
 import { startCheckout } from "@/app/eventos/[slug]/checkout/actions";
 
@@ -29,6 +33,7 @@ const input = {
   slug: "show",
   items: [{ ticketTypeId: INTEIRA, qty: 5 }],
   buyer: { name: "Comprador", email: "comprador@example.com" },
+  emailConfirm: "comprador@example.com",
   acceptedPrivacy: true,
   acceptedTerms: true,
 };
@@ -77,6 +82,7 @@ function tableChain(table: string) {
 describe("checkout recusado por lotação ou limite do tipo", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.emailDomainAcceptsMail.mockResolvedValue({ ok: true });
     mocks.rpc.mockImplementation((fn: string) => {
       if (fn === "consume_rate_limit") return Promise.resolve({ data: true, error: null });
       if (fn === "event_availability") return Promise.resolve(mocks.availability);

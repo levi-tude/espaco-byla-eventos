@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   createPayment: vi.fn(),
   findOrderPayment: vi.fn(),
+  emailDomainAcceptsMail: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -26,6 +27,9 @@ vi.mock("@/lib/payments/provider", () => ({
   }),
 }));
 vi.mock("@/lib/payments/confirm-order", () => ({ confirmOrderPaid: vi.fn() }));
+vi.mock("@/lib/email/check-email-domain", () => ({
+  emailDomainAcceptsMail: mocks.emailDomainAcceptsMail,
+}));
 
 import { startCheckout } from "@/app/eventos/[slug]/checkout/actions";
 import { checkOrderPayment, payOrder } from "@/app/pedidos/[publicToken]/actions";
@@ -38,6 +42,7 @@ const checkoutInput = {
   slug: "show",
   items: [{ ticketTypeId: "20000000-0000-4000-8000-000000000001", qty: 2 }],
   buyer: { name: "Comprador", email: "comprador@example.com" },
+  emailConfirm: "comprador@example.com",
   acceptedPrivacy: true,
   acceptedTerms: true,
 };
@@ -74,6 +79,7 @@ describe("proteção do checkout e do pagamento", () => {
     vi.clearAllMocks();
     mocks.isBot.mockReturnValue(false);
     mocks.findOrderPayment.mockResolvedValue({ kind: "none" });
+    mocks.emailDomainAcceptsMail.mockResolvedValue({ ok: true });
   });
 
   it.each([

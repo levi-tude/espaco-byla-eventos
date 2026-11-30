@@ -10,6 +10,14 @@ import {
   typeRefusalMessage,
 } from "@/lib/domain/availability";
 import { loadEventAvailability, loadSessionAvailability } from "@/lib/domain/event-availability";
+import {
+  BUYER_EMAIL_DOMAIN_UNKNOWN_MESSAGE,
+  BUYER_EMAIL_INVALID_MESSAGE,
+  BUYER_EMAIL_MISMATCH_MESSAGE,
+  BUYER_EMAIL_REQUIRED_MESSAGE,
+  emailsMatch,
+  isValidBuyerEmail,
+} from "@/lib/domain/email";
 import { isPublicTokenFormat } from "@/lib/domain/public-token";
 import { SERVICE_FEE_CHANGED_MESSAGE } from "@/lib/domain/service-fee";
 import { SALES_CLOSED_MESSAGE } from "@/lib/domain/sessions";
@@ -18,6 +26,7 @@ import { createPublicToken } from "@/lib/domain/tickets";
 import { PRIVACY_POLICY_VERSION } from "@/lib/legal/privacy";
 import { CHECKOUT_ACCEPTANCE_REQUIRED_MESSAGE, TERMS_VERSION } from "@/lib/legal/terms";
 import { getPaymentProvider } from "@/lib/payments/provider";
+import { emailDomainAcceptsMail } from "@/lib/email/check-email-domain";
 import { BOT_BLOCKED_MESSAGE, isBotRequest } from "@/lib/security/bot";
 import {
   clientIp,
@@ -33,6 +42,8 @@ export type CheckoutInput = {
   sessionId?: string | null;
   items: { ticketTypeId: string; qty: number }[];
   buyer: { name: string; email: string; phone?: string };
+  /** Confirmação digitada de novo; o servidor confere se é igual ao e-mail. */
+  emailConfirm: string;
   acceptedPrivacy: boolean;
   acceptedTerms: boolean;
   /** Percentual e mínimo efetivos da taxa que a tela mostrou; o banco confere. */
@@ -112,8 +123,14 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
 
   // Cada unidade tem ao menos 1 pessoa; o total exato de pessoas o banco confere.
   const units = [...quantities.values()].reduce((sum, qty) => sum + qty, 0);
-  if (!input.slug.trim() || !buyer.name || !buyer.email.includes("@")) {
-    return { error: "Preencha nome e e-mail para continuar." };
+  if (!input.slug.trim() || !buyer.name || !buyer.email) {
+    return { error: BUYER_EMAIL_REQUIRED_MESSAGE };
+  }
+  if (!isValidBuyerEmail(buyer.email)) {
+    return { error: BUYER_EMAIL_INVALID_MESSAGE };
+  }
+  if (!emailsMatch(buyer.email, input.emailConfirm ?? "")) {
+    return { error: BUYER_EMAIL_MISMATCH_MESSAGE };
   }
   if (units === 0) {
     return { error: "Selecione pelo menos um ingresso." };
@@ -123,6 +140,11 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
   }
   if (input.acceptedPrivacy !== true || input.acceptedTerms !== true) {
     return { error: CHECKOUT_ACCEPTANCE_REQUIRED_MESSAGE };
+  }
+
+  const domainCheck = await emailDomainAcceptsMail(buyer.email);
+  if (!domainCheck.ok) {
+    return { error: domainCheck.error ?? BUYER_EMAIL_DOMAIN_UNKNOWN_MESSAGE };
   }
 
   if (await isBotRequest()) return { error: BOT_BLOCKED_MESSAGE };

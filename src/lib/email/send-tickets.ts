@@ -6,6 +6,8 @@ import { ticketQrPng } from "@/lib/tickets/qr";
 import type { Enums } from "@/types/database";
 
 export type SendTicketsEmailInput = {
+  /** Código interno do pedido; vai na etiqueta do Resend para o aviso de bounce. */
+  orderId: string;
   buyerEmail: string;
   buyerName: string;
   eventName: string;
@@ -27,6 +29,7 @@ export type SendTicketsEmailInput = {
 export type SendTicketsEmailResult = "sent" | "skipped" | "failed";
 
 export async function sendTicketsEmail({
+  orderId,
   buyerEmail,
   publicToken,
   tickets,
@@ -80,6 +83,10 @@ export async function sendTicketsEmail({
         html,
         text,
         attachments,
+        tags: [
+          { name: "kind", value: "tickets" },
+          { name: "order_id", value: orderId },
+        ],
       }),
     });
 

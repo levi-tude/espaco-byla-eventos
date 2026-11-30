@@ -206,6 +206,7 @@ export async function sendOrderTicketsEmail(
       : null;
 
   const emailResult = await sendTicketsEmail({
+    orderId,
     buyerEmail: order.buyer_email,
     buyerName: order.buyer_name,
     eventName: event.name,

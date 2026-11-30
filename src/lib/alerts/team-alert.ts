@@ -20,10 +20,11 @@ export type TeamAlertKind =
   | "pago_sessao_cancelada"
   | "estorno_falhou"
   | "estorno_externo"
-  | "email_estorno_nao_enviado";
+  | "email_estorno_nao_enviado"
+  | "email_ingresso_voltou";
 
 /** Alertas de configuração do site, sem pedido associado. */
-export type TeamSetupAlertKind = "webhook_sem_chave";
+export type TeamSetupAlertKind = "webhook_sem_chave" | "resend_webhook_sem_chave";
 
 const ALERT_SUBJECTS: Record<TeamAlertKind, string> = {
   valor_divergente: "Pagamento com valor diferente do pedido",
@@ -36,10 +37,12 @@ const ALERT_SUBJECTS: Record<TeamAlertKind, string> = {
   estorno_falhou: "Estorno recusado pelo Mercado Pago",
   estorno_externo: "Estorno feito fora do site",
   email_estorno_nao_enviado: "Pedido estornado, mas o e-mail ao comprador não saiu",
+  email_ingresso_voltou: "O e-mail com o ingresso não chegou ao comprador",
 };
 
 const SETUP_ALERT_SUBJECTS: Record<TeamSetupAlertKind, string> = {
   webhook_sem_chave: "Avisos de pagamento recusados: falta a chave secreta do Mercado Pago",
+  resend_webhook_sem_chave: "Avisos de e-mail recusados: falta a chave secreta do Resend",
 };
 
 /** A página do pedido reconsulta o pagamento a cada poucos segundos: 1 alerta por pedido/tipo por dia. */
