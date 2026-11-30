@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 
 import { runAction, type ActionResult } from "@/lib/action-result";
+import { applyOrganizerLoginNext } from "@/lib/auth/safe-next";
 import { AREAS } from "@/lib/auth/area";
 import {
   endLoginVerification,
@@ -27,8 +28,12 @@ export async function resendOrganizerLoginCodeAction(): Promise<ActionResult<{ v
 export async function submitOrganizerLoginCodeAction(
   code: string,
   remember: boolean,
+  next?: string | null,
 ): Promise<ActionResult<{ next: string }>> {
-  return runAction(() => submitLoginCode({ code, remember, area: "organizador" }), GENERIC_ERROR);
+  return runAction(async () => {
+    const result = await submitLoginCode({ code, remember, area: "organizador" });
+    return { next: applyOrganizerLoginNext(result.next, next) };
+  }, GENERIC_ERROR);
 }
 
 export async function signOutOrganizerAction(): Promise<void> {

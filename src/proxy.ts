@@ -109,7 +109,11 @@ async function protectArea(request: NextRequest, requestHeaders: Headers, area: 
     }
   }
 
-  const target = areaRedirectFor(area, request.nextUrl.pathname, status);
+  const requestedNext =
+    area === "organizador"
+      ? (request.nextUrl.searchParams.get("next") ?? request.nextUrl.pathname)
+      : null;
+  const target = areaRedirectFor(area, request.nextUrl.pathname, status, requestedNext);
   return target ? redirectWithCookies(request, response, target) : response;
 }
 

@@ -24,7 +24,7 @@ describe("áreas com login", () => {
     ["/organizador/verificar", "fora", "/organizador/entrar"],
     ["/organizador/verificar", "pendente", null],
     ["/organizador/verificar", "verificado", "/organizador"],
-    ["/organizador/eventos/x", "pendente", "/organizador/verificar"],
+    ["/organizador/eventos/x", "pendente", "/organizador/verificar?next=%2Forganizador%2Feventos%2Fx"],
   ] as const)("organizador %s com %s → %s", (path, status, target) => {
     expect(areaRedirectFor("organizador", path, status)).toBe(target);
   });
@@ -42,5 +42,26 @@ describe("áreas com login", () => {
   it("cookies separados por área", () => {
     expect(AREAS.equipe).toMatchObject({ deviceCookie: "byla_equipe_aparelho", cookiePath: "/equipe" });
     expect(AREAS.organizador).toMatchObject({ deviceCookie: "byla_org_aparelho", cookiePath: "/organizador" });
+  });
+
+  it("leva um next interno seguro junto no login do organizador", () => {
+    const event = "/organizador/eventos/f8009516-1f28-4cc9-a5d8-91121fca9dab";
+    expect(areaRedirectFor("organizador", event, "fora")).toBe(
+      `/organizador/entrar?next=${encodeURIComponent(event)}`,
+    );
+    expect(areaRedirectFor("organizador", event, "pendente")).toBe(
+      `/organizador/verificar?next=${encodeURIComponent(event)}`,
+    );
+    expect(areaRedirectFor("organizador", "/organizador/entrar", "verificado", event)).toBe(event);
+    expect(areaRedirectFor("organizador", "/organizador/entrar", "pendente", event)).toBe(
+      `/organizador/verificar?next=${encodeURIComponent(event)}`,
+    );
+    expect(areaRedirectFor("organizador", "/organizador/entrar", "verificado", "https://evil.test")).toBe(
+      "/organizador",
+    );
+  });
+
+  it("não aplica next na área da equipe", () => {
+    expect(areaRedirectFor("equipe", "/equipe/eventos/x", "fora", "/organizador")).toBe("/equipe/login");
   });
 });

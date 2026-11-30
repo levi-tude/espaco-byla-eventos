@@ -1,4 +1,5 @@
 import type { StaffLoginStatus } from "@/lib/auth/staff-gate";
+import { safeOrganizerNext, withOrganizerNextQuery } from "@/lib/auth/safe-next";
 
 export type LoginArea = "equipe" | "organizador";
 
@@ -51,19 +52,30 @@ export function areaRedirectFor(
   area: LoginArea,
   pathname: string,
   status: StaffLoginStatus,
+  requestedNext?: string | null,
 ): string | null {
   const { login, verify, home } = AREAS[area];
+  const success =
+    area === "organizador" ? (safeOrganizerNext(requestedNext) ?? home) : home;
+  const pendingNext =
+    area === "organizador"
+      ? safeOrganizerNext(requestedNext) ??
+        (pathname === login || pathname === verify ? null : safeOrganizerNext(pathname))
+      : null;
+  const loginTo = withOrganizerNextQuery(login, pendingNext);
+  const verifyTo = withOrganizerNextQuery(verify, pendingNext);
+
   if (pathname === login) {
-    if (status === "verificado") return home;
-    if (status === "pendente") return verify;
+    if (status === "verificado") return success;
+    if (status === "pendente") return verifyTo;
     return null;
   }
   if (pathname === verify) {
-    if (status === "verificado") return home;
-    if (status === "fora") return login;
+    if (status === "verificado") return success;
+    if (status === "fora") return loginTo;
     return null;
   }
-  if (status === "fora") return login;
-  if (status === "pendente") return verify;
+  if (status === "fora") return loginTo;
+  if (status === "pendente") return verifyTo;
   return null;
 }

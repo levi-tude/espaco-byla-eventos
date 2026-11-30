@@ -19,6 +19,7 @@ import {
 } from "@/lib/auth/login-code";
 import { SEND_FAILED_MESSAGE, readLoginState } from "@/lib/auth/login-verification";
 import { loginCodeNoticeFromSearch } from "@/lib/auth/login-verify-notice";
+import { applyOrganizerLoginNext, safeOrganizerNext, withOrganizerNextQuery } from "@/lib/auth/safe-next";
 import { createServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -32,16 +33,16 @@ export default async function OrganizerVerifyPage(props?: {
   const { login, home } = AREAS.organizador;
   const supabase = await createServerClient();
   const state = await readLoginState(supabase, "organizador");
-  if (state.status === "fora") redirect(login);
-  if (state.status === "verificado") redirect(home);
+  const query = (await props?.searchParams) ?? {};
+  const rawNext = query.next;
+  const next = safeOrganizerNext(Array.isArray(rawNext) ? rawNext[0] : rawNext);
+  if (state.status === "fora") redirect(withOrganizerNextQuery(login, next));
+  if (state.status === "verificado") redirect(applyOrganizerLoginNext(home, next));
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const initialNotice = loginCodeNoticeFromSearch(
-    (await props?.searchParams) ?? {},
-    SEND_FAILED_MESSAGE,
-  );
+  const initialNotice = loginCodeNoticeFromSearch(query, SEND_FAILED_MESSAGE);
 
   return (
     <main className="relative flex min-h-dvh flex-col bg-byla-bg">
@@ -62,7 +63,7 @@ export default async function OrganizerVerifyPage(props?: {
 
           <LoginCodeForm
             actions={{
-              submit: submitOrganizerLoginCodeAction,
+              submit: (code, remember) => submitOrganizerLoginCodeAction(code, remember, next),
               resend: resendOrganizerLoginCodeAction,
               signOut: signOutOrganizerAction,
             }}
