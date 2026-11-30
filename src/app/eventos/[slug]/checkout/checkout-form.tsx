@@ -29,6 +29,13 @@ import {
   typeUnitsLeft,
 } from "@/lib/domain/availability";
 import {
+  BUYER_EMAIL_INVALID_MESSAGE,
+  BUYER_EMAIL_MISMATCH_MESSAGE,
+  emailsMatch,
+  isValidBuyerEmail,
+  suggestEmailCorrection,
+} from "@/lib/domain/email";
+import {
   effectiveFeeTerms,
   formatMoney,
   orderFeeBreakdown,
@@ -202,6 +209,7 @@ function CheckoutFormFields({
   });
   const [quantities, setQuantities] = useState<Quantities>(initial.quantities);
   const [buyer, setBuyer] = useState<Buyer>(initial.buyer);
+  const [emailConfirm, setEmailConfirm] = useState("");
   const [pendingToken, setPendingToken] = useState(initial.pendingToken);
   const [pendingUntil, setPendingUntil] = useState(initial.pendingUntil);
   const [checkingPending, setCheckingPending] = useState(
@@ -315,6 +323,14 @@ function CheckoutFormFields({
     if (awaitingPayment || checkingPending) return;
     setError("");
     const data = new FormData(event.currentTarget);
+    if (!isValidBuyerEmail(buyer.email)) {
+      setError(BUYER_EMAIL_INVALID_MESSAGE);
+      return;
+    }
+    if (!emailsMatch(buyer.email, emailConfirm)) {
+      setError(BUYER_EMAIL_MISMATCH_MESSAGE);
+      return;
+    }
 
     startTransition(async () => {
       try {
@@ -325,6 +341,7 @@ function CheckoutFormFields({
             .filter((type) => qtyOf(quantities, type.id) > 0)
             .map((type) => ({ ticketTypeId: type.id, qty: qtyOf(quantities, type.id) })),
           buyer,
+          emailConfirm,
           acceptedPrivacy: data.get("legal") === "on",
           acceptedTerms: data.get("legal") === "on",
           expectedFee: effectiveFeeTerms(feePolicy),
@@ -554,6 +571,31 @@ function CheckoutFormFields({
             type="email"
             value={buyer.email}
           />
+          <EmailSuggestion
+            email={buyer.email}
+            onApply={(value) => {
+              const previous = buyer.email;
+              setBuyerField("email", value);
+              setEmailConfirm((current) =>
+                emailsMatch(current, previous) ? value : current,
+              );
+            }}
+          />
+          <Field
+            autoCapitalize="none"
+            autoComplete="off"
+            hint="Digite de novo, sem colar, para evitar erro de digitação."
+            inputMode="email"
+            label="Confirme seu e-mail"
+            maxLength={320}
+            name="email_confirm"
+            onChange={(event) => setEmailConfirm(event.target.value)}
+            onPaste={(event) => event.preventDefault()}
+            required
+            spellCheck={false}
+            type="email"
+            value={emailConfirm}
+          />
           <Field
             autoComplete="tel"
             inputMode="tel"
@@ -697,3 +739,26 @@ const qtyInputClass =
 const stepperClass =
   "inline-flex h-11 w-11 items-center justify-center rounded-lg border border-byla-border bg-byla-input text-foreground transition hover:border-byla-link/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-byla-blue disabled:cursor-not-allowed disabled:opacity-40";
 
+function EmailSuggestion({
+  email,
+  onApply,
+}: {
+  email: string;
+  onApply: (value: string) => void;
+}) {
+  const suggestion = suggestEmailCorrection(email);
+  if (!suggestion) return null;
+  return (
+    <p className="-mt-2 text-sm text-byla-muted">
+      Você quis dizer{" "}
+      <button
+        className="font-medium text-byla-link underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-byla-blue"
+        onClick={() => onApply(suggestion)}
+        type="button"
+      >
+        {suggestion}
+      </button>
+      ?
+    </p>
+  );
+}
