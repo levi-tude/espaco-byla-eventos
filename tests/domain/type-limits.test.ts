@@ -4,7 +4,7 @@ import {
   limitedTypesFromRpcItems,
   limitPeople,
   meiaMinimum,
-  meiaShareError,
+  meiaShareWarning,
   type LimitedType,
   typeLimitsError,
   typeLimitsSummary,
@@ -157,19 +157,22 @@ describe("limites dos tipos em ingressos", () => {
     ).toMatch(/Informe o limite de “Projeto Capacitação”/);
   });
 
-  it("meia-entrada precisa de pelo menos 40% do total regular (Lei 12.933)", () => {
+  it("meia-entrada abaixo de 40% vira aviso e não bloqueia o salvamento", () => {
     const meia = type({ name: "Meia-entrada", kind: "meia", maxUnits: null });
     expect(meiaMinimum(70)).toBe(28);
     expect(meiaMinimum(75)).toBe(30);
     expect(meiaMinimum(10)).toBe(4);
     // Situação atual de Cápsulas do Tempo: 50 inteiras + 20 meias em 70.
-    expect(typeLimitsError(70, { inteiraQuota: 50, meiaQuota: 20 }, [type({}), meia])).toMatch(
-      /pelo menos 28 meias \(hoje: 20\)/,
+    expect(typeLimitsError(70, { inteiraQuota: 50, meiaQuota: 20 }, [type({}), meia])).toBeNull();
+    expect(meiaShareWarning(70, { inteiraQuota: 50, meiaQuota: 20 }, [type({}), meia])).toMatch(
+      /o recomendado é pelo menos 28 meias \(hoje: 20\).*Você pode salvar mesmo assim/,
     );
     expect(typeLimitsError(70, { inteiraQuota: 42, meiaQuota: 28 }, [type({}), meia])).toBeNull();
+    expect(meiaShareWarning(70, { inteiraQuota: 42, meiaQuota: 28 }, [type({}), meia])).toBeNull();
     // Inteiras demais deixam pouco espaço para meia, mesmo sem cota de meia.
-    expect(typeLimitsError(70, { inteiraQuota: 50, meiaQuota: null }, [type({}), meia])).toMatch(
-      /inteiras podem ser no máximo 42/,
+    expect(typeLimitsError(70, { inteiraQuota: 50, meiaQuota: null }, [type({}), meia])).toBeNull();
+    expect(meiaShareWarning(70, { inteiraQuota: 50, meiaQuota: null }, [type({}), meia])).toMatch(
+      /o recomendado é no máximo 42 inteiras \(hoje: 50\).*Você pode salvar mesmo assim/,
     );
     // Limites de todos os tipos de meia somando menos que 40%.
     expect(
@@ -177,7 +180,13 @@ describe("limites dos tipos em ingressos", () => {
         type({}),
         type({ name: "Meia-entrada", kind: "meia", maxUnits: 20 }),
       ]),
-    ).toMatch(/precisam somar pelo menos 28 \(hoje: 20\)/);
+    ).toBeNull();
+    expect(
+      meiaShareWarning(70, { inteiraQuota: null, meiaQuota: null }, [
+        type({}),
+        type({ name: "Meia-entrada", kind: "meia", maxUnits: 20 }),
+      ]),
+    ).toMatch(/somem pelo menos 28 \(hoje: 20\).*Você pode salvar mesmo assim/);
     // Extras com código não entram na conta.
     expect(
       typeLimitsError(70, { inteiraQuota: 42, meiaQuota: 28 }, [
@@ -186,8 +195,16 @@ describe("limites dos tipos em ingressos", () => {
         type({ name: "Projeto Capacitação", maxUnits: 12, outsideCategoryQuota: true }),
       ]),
     ).toBeNull();
+    expect(
+      meiaShareWarning(70, { inteiraQuota: 42, meiaQuota: 28 }, [
+        type({}),
+        meia,
+        type({ name: "Projeto Capacitação", maxUnits: 12, outsideCategoryQuota: true }),
+      ]),
+    ).toBeNull();
     // Sem tipo de meia à venda, a regra não se aplica.
     expect(typeLimitsError(70, { inteiraQuota: 50, meiaQuota: 20 }, [type({})])).toBeNull();
-    expect(meiaShareError(70, { inteiraQuota: null, meiaQuota: null }, [type({}), meia])).toBeNull();
+    expect(meiaShareWarning(70, { inteiraQuota: 50, meiaQuota: 20 }, [type({})])).toBeNull();
+    expect(meiaShareWarning(70, { inteiraQuota: null, meiaQuota: null }, [type({}), meia])).toBeNull();
   });
 });

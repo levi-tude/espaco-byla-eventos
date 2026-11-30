@@ -69,10 +69,11 @@ export function meiaMinimum(capacity: number): number {
 }
 
 /**
- * Meia-entrada abaixo de 40% do total regular (sem contar os extras com código).
- * Só vale quando há algum tipo de meia à venda na sessão.
+ * Aviso (não bloqueia) quando a meia-entrada fica abaixo de 40% do total
+ * regular (sem contar os extras com código). Só vale quando há algum tipo
+ * de meia à venda na sessão.
  */
-export function meiaShareError(
+export function meiaShareWarning(
   capacity: number,
   quotas: EventQuotas,
   types: LimitedType[],
@@ -80,17 +81,18 @@ export function meiaShareError(
   const meiaTypes = types.filter((type) => inCategoryQuota(type) && type.kind === "meia");
   if (!meiaTypes.length || !Number.isInteger(capacity) || capacity < 1) return null;
   const minimum = meiaMinimum(capacity);
-  const law = "Pela lei da meia-entrada (Lei 12.933/2013), pelo menos 40% dos ingressos precisam poder ser meia";
+  const law =
+    "Pela lei da meia-entrada (Lei 12.933/2013), pelo menos 40% dos ingressos precisam poder ser meia";
   if (quotas.meiaQuota !== null && quotas.meiaQuota < minimum) {
-    return `${law}: com total de ${capacity}, coloque pelo menos ${minimum} meias (hoje: ${quotas.meiaQuota}).`;
+    return `${law}. Com total de ${capacity}, o recomendado é pelo menos ${minimum} meias (hoje: ${quotas.meiaQuota}). Você pode salvar mesmo assim.`;
   }
   if (quotas.inteiraQuota !== null && capacity - quotas.inteiraQuota < minimum) {
-    return `${law}: com total de ${capacity}, as inteiras podem ser no máximo ${capacity - minimum} (hoje: ${quotas.inteiraQuota}).`;
+    return `${law}. Com total de ${capacity}, o recomendado é no máximo ${capacity - minimum} inteiras (hoje: ${quotas.inteiraQuota}). Você pode salvar mesmo assim.`;
   }
   if (meiaTypes.every((type) => type.maxUnits !== null)) {
     const sum = peopleSum(meiaTypes);
     if (sum < minimum) {
-      return `${law}: com total de ${capacity}, os limites dos tipos de meia precisam somar pelo menos ${minimum} (hoje: ${sum}). Aumente o limite ou deixe em branco.`;
+      return `${law}. Com total de ${capacity}, o recomendado é que os limites dos tipos de meia somem pelo menos ${minimum} (hoje: ${sum}). Você pode salvar mesmo assim.`;
     }
   }
   return null;
@@ -134,7 +136,7 @@ export function typeLimitsError(
       return `A soma dos limites das ${CATEGORY_NAMES[kind]} (${sum} ingressos) passa da quantidade de ${CATEGORY_NAMES[kind]} (${quota}). Diminua algum limite ou aumente a quantidade de ${CATEGORY_NAMES[kind]}.`;
     }
   }
-  return meiaShareError(capacity, quotas, types);
+  return null;
 }
 
 /** Resumo ao vivo para a equipe; `null` quando nenhum tipo tem limite. */
