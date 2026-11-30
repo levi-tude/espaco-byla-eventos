@@ -26,13 +26,14 @@ import { formatSessionLabel, parseEventInputValue } from "@/lib/datetime";
 import { parseQuotaInput, quotaSummary, quotasError } from "@/lib/domain/quotas";
 import { MAX_SESSIONS, SESSION_NAME_MAX_LENGTH } from "@/lib/domain/session-editor";
 import { unitContentsLabel } from "@/lib/domain/ticket-types";
-import { typeLimitsError, typeLimitsSummary } from "@/lib/domain/type-limits";
+import { meiaShareWarning as warnMeiaShare, typeLimitsError, typeLimitsSummary } from "@/lib/domain/type-limits";
 
 type DraftChecks = {
   quotaProblem: string | null;
   summary: { line: string; detail: string } | null;
   limitProblem: string | null;
   limitSummary: string | null;
+  meiaShareWarning: string | null;
 };
 
 /** Resumo ao vivo de quantidades e limites de uma sessão (o servidor confere de novo). */
@@ -51,6 +52,7 @@ export function draftChecks(
       summary: null,
       limitProblem: null,
       limitSummary: null,
+      meiaShareWarning: null,
     };
   }
   const quotas = { inteiraQuota, meiaQuota };
@@ -62,6 +64,7 @@ export function draftChecks(
     limitProblem:
       !quotaProblem && validCapacity ? typeLimitsError(capacity, quotas, limited) : null,
     limitSummary: typeLimitsSummary(capacity, limited),
+    meiaShareWarning: validCapacity ? warnMeiaShare(capacity, quotas, limited) : null,
   };
 }
 
@@ -257,17 +260,25 @@ export function SessionQuantityFields({
 
 /** Resumo dos limites por tipo (fica logo abaixo dos preços). */
 export function LimitSummary({ checks, className }: { checks: DraftChecks; className?: string }) {
-  if (!checks.limitProblem && !checks.limitSummary) return null;
+  if (!checks.limitProblem && !checks.limitSummary && !checks.meiaShareWarning) return null;
   return (
-    <p
-      aria-live="polite"
-      className={cx(
-        checks.limitProblem ? "text-sm font-medium text-byla-danger" : "text-sm text-byla-muted",
-        className,
-      )}
-    >
-      {checks.limitProblem ?? checks.limitSummary}
-    </p>
+    <div className={cx("grid gap-2", className)}>
+      {checks.limitProblem || checks.limitSummary ? (
+        <p
+          aria-live="polite"
+          className={
+            checks.limitProblem ? "text-sm font-medium text-byla-danger" : "text-sm text-byla-muted"
+          }
+        >
+          {checks.limitProblem ?? checks.limitSummary}
+        </p>
+      ) : null}
+      {checks.meiaShareWarning ? (
+        <Notice title="Meia-entrada abaixo de 40%" tone="warning">
+          {checks.meiaShareWarning}
+        </Notice>
+      ) : null}
+    </div>
   );
 }
 

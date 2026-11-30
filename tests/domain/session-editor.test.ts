@@ -123,6 +123,14 @@ describe("normalizeSessions", () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("“Casadinha”") });
   });
 
+  it("cota de meia abaixo de 40% não impede salvar", () => {
+    const result = normalizeSessions(
+      [session({ capacity: 70, inteiraQuota: 50, meiaQuota: 20 })],
+      types,
+    );
+    expect(result.ok).toBe(true);
+  });
+
   it("limite de tipo fora da venda não conta", () => {
     const result = normalizeSessions(
       [
