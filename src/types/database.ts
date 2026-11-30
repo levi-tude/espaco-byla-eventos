@@ -1319,6 +1319,10 @@ export type Database = {
         Args: { p_doc: string };
         Returns: boolean;
       };
+      assign_house_event_organizer: {
+        Args: { p_admin: string; p_event_id: string; p_organizer_id: string };
+        Returns: undefined;
+      };
       create_organizer_invite: {
         Args: {
           p_admin: string;

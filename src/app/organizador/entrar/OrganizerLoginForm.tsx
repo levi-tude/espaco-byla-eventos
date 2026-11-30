@@ -1,17 +1,16 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { useActionState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
-import { startOrganizerLoginAction } from "@/app/organizador/verificar/actions";
+import { organizerPasswordLoginAction } from "@/app/organizador/entrar/actions";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Notice";
 import type { ActionResult } from "@/lib/action-result";
 import { loginVerifyPathWithNotice } from "@/lib/auth/login-verify-notice";
+import { applyOrganizerLoginNext } from "@/lib/auth/safe-next";
 import { PASSWORD_RESET_PATH } from "@/lib/organizer/invite-token-format";
-import { createClient } from "@/lib/supabase/client";
 
 const LOGIN_FAILED = "Não foi possível entrar";
 
@@ -26,7 +25,7 @@ type LoginDeps = {
  * revela se o e-mail existe nem de que tipo é a conta.
  */
 export async function signInOrganizer(
-  input: { email: string; password: string },
+  input: { email: string; password: string; next?: string | null },
   deps: LoginDeps,
 ): Promise<{ ok: true; next: string } | { ok: false; error: string }> {
   const { error } = await deps.signIn(input.email, input.password);
@@ -38,45 +37,24 @@ export async function signInOrganizer(
     await deps.signOut().catch(() => undefined);
     return { ok: false, error: LOGIN_FAILED };
   }
-  return { ok: true, next: loginVerifyPathWithNotice(result.data.next, result.data.notice) };
+  return {
+    ok: true,
+    next: loginVerifyPathWithNotice(
+      applyOrganizerLoginNext(result.data.next, input.next),
+      result.data.notice,
+    ),
+  };
 }
 
-export function OrganizerLoginForm() {
-  const router = useRouter();
-  const [error, setError] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setIsSubmitting(true);
-
-    const formData = new FormData(event.currentTarget);
-    const supabase = createClient();
-    const result = await signInOrganizer(
-      { email: String(formData.get("email") ?? ""), password: String(formData.get("password") ?? "") },
-      {
-        signIn: (email, password) => supabase.auth.signInWithPassword({ email, password }),
-        start: startOrganizerLoginAction,
-        // Só neste navegador: não derruba as outras sessões da conta.
-        signOut: () => supabase.auth.signOut({ scope: "local" }),
-      },
-    );
-
-    if (!result.ok) {
-      setError(result.error);
-      setIsSubmitting(false);
-      return;
-    }
-    router.replace(result.next);
-    router.refresh();
-  }
+export function OrganizerLoginForm({ next }: { next?: string | null }) {
+  const [error, action, isSubmitting] = useActionState(organizerPasswordLoginAction, undefined);
 
   return (
-    <form className="mt-6 space-y-5" onSubmit={handleSubmit}>
+    <form action={action} className="mt-6 space-y-5">
+      {next ? <input name="next" type="hidden" value={next} /> : null}
       <Field
         autoCapitalize="none"
-        autoComplete="email"
+        autoComplete="username"
         id="email"
         inputMode="email"
         label="E-mail"

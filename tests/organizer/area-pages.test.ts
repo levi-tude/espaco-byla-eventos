@@ -210,7 +210,10 @@ describe("entrar", () => {
     const html = render(await EnterPage());
     expect(text(html)).toContain("Área do organizador");
     expect(html).toMatch(/type="email"/);
+    expect(html).toMatch(/autocomplete="username"/i);
     expect(html).toMatch(/autocomplete="current-password"/i);
+    expect(html).toMatch(/<form[^>]*action=/);
+    expect(html).not.toMatch(/onSubmit|onsubmit/);
     expect(html).toContain('href="/redefinir-senha"');
     expect(text(html)).toContain("Esqueci minha senha");
     expect(html).not.toMatch(/supabase|resend\b|mercado pago/i);
@@ -263,6 +266,17 @@ describe("entrar", () => {
     expect(d.signIn).toHaveBeenCalledWith("fulana@exemplo.com", "senha-certa-123");
     expect(d.signOut).not.toHaveBeenCalled();
   });
+
+  it("senha certa com next interno → leva o destino para a tela do código", async () => {
+    const d = deps();
+    const event = "/organizador/eventos/f8009516-1f28-4cc9-a5d8-91121fca9dab";
+    expect(
+      await signInOrganizer({ email: "fulana@exemplo.com", password: "senha-certa-123", next: event }, d),
+    ).toEqual({
+      ok: true,
+      next: `/organizador/verificar?next=${encodeURIComponent(event)}`,
+    });
+  });
 });
 
 describe("verificar", () => {
@@ -286,6 +300,7 @@ describe("verificar", () => {
     expect(text(html)).toContain("fu***@ex***.com");
     expect(html).not.toContain("fulana@exemplo.com");
     expect(html).toMatch(/autocomplete="one-time-code"/i);
+    expect(text(html)).toContain("Lembrar este aparelho por 30 dias");
     expect(text(html)).toContain("Sair");
   });
 });

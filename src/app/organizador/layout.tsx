@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { OrganizerTermsBanner } from "@/components/organizer/OrganizerTermsBanner";
 import { buttonClasses } from "@/components/ui/Button";
 import { AREAS } from "@/lib/auth/area";
+import { safeOrganizerNext, withOrganizerNextQuery } from "@/lib/auth/safe-next";
 import { getActor } from "@/lib/auth/actor";
 import { readLoginState } from "@/lib/auth/login-verification";
 import { organizerNeedsTermsAcceptance } from "@/lib/organizer/terms-gate";
@@ -40,8 +41,9 @@ export default async function OrganizadorLayout({ children }: { children: ReactN
     console.error("[organizador] Falha ao ler o estado do login.", { name });
     redirect(login);
   }
-  if (state.status === "pendente") redirect(verify);
-  if (state.status !== "verificado") redirect(login);
+  const next = pathname ? safeOrganizerNext(pathname) : null;
+  if (state.status === "pendente") redirect(withOrganizerNextQuery(verify, next));
+  if (state.status !== "verificado") redirect(withOrganizerNextQuery(login, next));
 
   let showTermsBanner = false;
   try {

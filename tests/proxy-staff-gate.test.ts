@@ -187,4 +187,26 @@ describe("proxy na área do organizador", () => {
     expect(response.headers.get("Content-Security-Policy")).toBeTruthy();
     expect(response.headers.get("x-middleware-request-x-pathname")).toBe("/organizador");
   });
+
+  it("sem login numa página do evento: entra com next seguro", async () => {
+    mocks.getUser.mockResolvedValue({ data: { user: null } });
+    const event = "/organizador/eventos/f8009516-1f28-4cc9-a5d8-91121fca9dab";
+    const response = await proxy(request(event));
+    const url = new URL(response.headers.get("location") ?? "https://missing.test");
+    expect(url.pathname).toBe("/organizador/entrar");
+    expect(url.searchParams.get("next")).toBe(event);
+  });
+
+  it("já verificado na entrada com next vai para o evento", async () => {
+    session("verificado", "organizador");
+    const event = "/organizador/eventos/f8009516-1f28-4cc9-a5d8-91121fca9dab";
+    const response = await proxy(request(`/organizador/entrar?next=${event}`));
+    expect(location(response)).toBe(event);
+  });
+
+  it("next externo na entrada é ignorado", async () => {
+    session("verificado", "organizador");
+    const response = await proxy(request("/organizador/entrar?next=https://evil.test"));
+    expect(location(response)).toBe("/organizador");
+  });
 });

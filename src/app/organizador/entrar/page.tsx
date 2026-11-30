@@ -4,6 +4,7 @@ import { OrganizerLoginForm } from "@/app/organizador/entrar/OrganizerLoginForm"
 import { BrandMark } from "@/components/brand/BrandMark";
 import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { Notice } from "@/components/ui/Notice";
+import { safeOrganizerNext } from "@/lib/auth/safe-next";
 import { organizerAreaEnabled } from "@/lib/organizer/settings";
 
 export const metadata: Metadata = {
@@ -11,8 +12,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function OrganizerEnterPage() {
+export default async function OrganizerEnterPage(props?: {
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const enabled = await organizerAreaEnabled();
+  const query = (await props?.searchParams) ?? {};
+  const rawNext = query.next;
+  const next = safeOrganizerNext(Array.isArray(rawNext) ? rawNext[0] : rawNext);
 
   return (
     <main className="relative flex min-h-dvh flex-col bg-byla-bg">
@@ -32,7 +38,7 @@ export default async function OrganizerEnterPage() {
           </h1>
 
           {enabled ? (
-            <OrganizerLoginForm />
+            <OrganizerLoginForm next={next} />
           ) : (
             <Notice className="mt-6" live={false} tone="info">
               A área do organizador ainda não está disponível.
