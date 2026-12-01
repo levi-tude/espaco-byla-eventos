@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   mediaObjectExists: vi.fn(),
   removeMediaObjects: vi.fn(),
   pixPending: false,
+  termsOutdated: false,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -76,10 +77,16 @@ vi.mock("@/lib/organizer/pix-gate", async () => {
     readOrganizerPixStatus: vi.fn(async () => (mocks.pixPending ? "pendente" : "configurado")),
   };
 });
-vi.mock("@/lib/organizer/terms-gate", () => ({
-  assertOrganizerTermsAccepted: vi.fn(async () => undefined),
-  organizerNeedsTermsAcceptance: vi.fn(async () => "aceito"),
-}));
+vi.mock("@/lib/organizer/terms-gate", async () => {
+  const { ActionError } = await import("@/lib/action-result");
+  const { ORGANIZER_TERMS_REQUIRED_MESSAGE } = await import("@/lib/legal/organizer-terms");
+  return {
+    assertOrganizerTermsAccepted: vi.fn(async () => {
+      if (mocks.termsOutdated) throw new ActionError(ORGANIZER_TERMS_REQUIRED_MESSAGE);
+    }),
+    organizerNeedsTermsAcceptance: vi.fn(async () => (mocks.termsOutdated ? "pendente" : "aceito")),
+  };
+});
 
 import {
   createOrganizerEvent,
@@ -130,6 +137,7 @@ const state = {
   /** Resposta da busca "outro evento usa este arquivo de capa?", pelo padrão consultado. */
   coverUsers: (() => ({ data: [], error: null })) as (pattern: string) => Result,
   previousCover: null as string | null,
+  previousSalesOpen: false,
 };
 
 function coverPattern(calls: Calls): string | undefined {
@@ -156,6 +164,8 @@ function revalidated(): string[] {
 
 beforeEach(() => {
   mocks.pixPending = false;
+  mocks.termsOutdated = false;
+  state.previousSalesOpen = false;
   vi.clearAllMocks();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
   mocks.adminQueries = [];
@@ -189,7 +199,15 @@ beforeEach(() => {
       if (pattern !== undefined) return state.coverUsers(pattern);
       return calls.some(([method]) => method === "like")
         ? { data: [{ slug: "peca-y" }], error: null }
-        : { data: { slug: "peca-y", name: "Peça Y", cover_image_url: state.previousCover }, error: null };
+        : {
+            data: {
+              slug: "peca-y",
+              name: "Peça Y",
+              cover_image_url: state.previousCover,
+              sales_open: state.previousSalesOpen,
+            },
+            error: null,
+          };
     },
     event_sessions: () => ({ data: { event_id: EVENT_ID }, error: null }),
   };
@@ -682,5 +700,68 @@ describe("PIX pendente (conta criada sem PIX)", () => {
     mocks.pixPending = false;
     state.rpcResults.set_event_sales_open = { data: null, error: { message: "ORG_ESTADO:sem_pix" } };
     expect(await setOrganizerEventSales(EVENT_ID, true)).toEqual({ ok: false, error: PIX_MESSAGE });
+  });
+});
+
+describe("evento já à venda e sessão nova (auditoria: PIX na sessão nova)", () => {
+  const PIX_MESSAGE =
+    "Cadastre sua chave PIX em “Minha conta” antes de enviar o evento para aprovação ou abrir as vendas.";
+  const existingOnly = {
+    ...input,
+    sessions: input.sessions.map((session) => ({ ...session, id: SESSION_ID })),
+  };
+
+  it("sem PIX: não salva sessão nova num evento que já está à venda", async () => {
+    mocks.pixPending = true;
+    state.previousSalesOpen = true;
+    expect(await updateOrganizerEvent(EVENT_ID, input)).toEqual({ ok: false, error: PIX_MESSAGE });
+    expect(adminCalls("save_event_with_sessions")).toEqual([]);
+  });
+
+  it("sem PIX: editar só sessões que já existem continua liberado", async () => {
+    mocks.pixPending = true;
+    state.previousSalesOpen = true;
+    expect(await updateOrganizerEvent(EVENT_ID, existingOnly)).toEqual({ ok: true, data: undefined });
+    expect(adminCalls("save_event_with_sessions")).toHaveLength(1);
+  });
+
+  it("sem PIX: evento fechado aceita sessão nova (a abertura passa pela trava)", async () => {
+    mocks.pixPending = true;
+    state.previousSalesOpen = false;
+    expect(await updateOrganizerEvent(EVENT_ID, input)).toEqual({ ok: true, data: undefined });
+  });
+
+  it("com PIX: sessão nova num evento à venda salva normalmente", async () => {
+    state.previousSalesOpen = true;
+    expect(await updateOrganizerEvent(EVENT_ID, input)).toEqual({ ok: true, data: undefined });
+    expect(adminCalls("save_event_with_sessions")).toHaveLength(1);
+  });
+});
+
+describe("Termos vigentes ao abrir vendas (auditoria)", () => {
+  const TERMS_MESSAGE = "Os Termos do organizador foram atualizados. Aceite a nova versão para continuar.";
+
+  beforeEach(() => {
+    mocks.termsOutdated = true;
+  });
+
+  it("não abre as vendas do evento nem de uma sessão com Termos vencidos", async () => {
+    expect(await setOrganizerEventSales(EVENT_ID, true)).toEqual({ ok: false, error: TERMS_MESSAGE });
+    expect(await setOrganizerSessionSales(SESSION_ID, true)).toEqual({ ok: false, error: TERMS_MESSAGE });
+    expect(adminCalls("set_event_sales_open")).toEqual([]);
+    expect(adminCalls("set_session_sales_open")).toEqual([]);
+  });
+
+  it("pausar continua liberado", async () => {
+    expect(await setOrganizerEventSales(EVENT_ID, false)).toEqual({ ok: true, data: undefined });
+    expect(await setOrganizerSessionSales(SESSION_ID, false)).toEqual({ ok: true, data: undefined });
+  });
+
+  it("o banco também recusa (ORG_ESTADO:termos) com a mesma mensagem", async () => {
+    mocks.termsOutdated = false;
+    state.rpcResults.set_event_sales_open = { data: null, error: { message: "ORG_ESTADO:termos" } };
+    expect(await setOrganizerEventSales(EVENT_ID, true)).toEqual({ ok: false, error: TERMS_MESSAGE });
+    state.rpcResults.set_session_sales_open = { data: null, error: { message: "ORG_ESTADO:termos" } };
+    expect(await setOrganizerSessionSales(SESSION_ID, true)).toEqual({ ok: false, error: TERMS_MESSAGE });
   });
 });

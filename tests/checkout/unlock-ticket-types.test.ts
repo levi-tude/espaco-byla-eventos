@@ -207,5 +207,43 @@ describe("startCheckout com tipo restrito", () => {
     });
     expect(mocks.rpc.mock.calls.some(([fn]) => fn === "create_checkout_order")).toBe(true);
     expect(result).toMatchObject({ publicToken: expect.any(String) });
+    // O banco confere de novo: o item do tipo restrito leva o hash do código liberado.
+    const call = mocks.rpc.mock.calls.find(([fn]) => fn === "create_checkout_order");
+    expect((call?.[1] as { p_items: unknown }).p_items).toEqual([
+      { ticket_type_id: TYPE_ID, qty: 1, unlock_code_hash: hashUnlockCode(CODE) },
+    ]);
+  });
+
+  it("recusa do banco (TIPO_RESTRITO) vira a mensagem do código", async () => {
+    mocks.readUnlockCookie.mockResolvedValue({
+      eventId: EVENT_ID,
+      codeHash: hashUnlockCode(CODE),
+      exp: Math.floor(Date.now() / 1000) + 60,
+    });
+    mocks.from.mockImplementation((table: string) => {
+      if (table === "events") {
+        return query({ data: { id: EVENT_ID, capacity: 100 }, error: null });
+      }
+      if (table === "ticket_types") {
+        return query({ data: [{ id: TYPE_ID, unlock_code_hash: hashUnlockCode(CODE) }], error: null });
+      }
+      return query({ data: null, error: null });
+    });
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === "consume_rate_limit") return Promise.resolve({ data: true, error: null });
+      const result = Promise.resolve({
+        data: null,
+        error: { message: "TIPO_RESTRITO: Este tipo de ingresso precisa do código de liberação." },
+      });
+      return Object.assign(result, { single: () => result });
+    });
+    const result = await startCheckout({
+      slug: "capsulas",
+      items: [{ ticketTypeId: TYPE_ID, qty: 1 }],
+      buyer: { name: "Ana", email: "ana@exemplo.com" },
+      acceptedPrivacy: true,
+      acceptedTerms: true,
+    });
+    expect(result).toMatchObject({ error: expect.stringMatching(/código/i) });
   });
 });

@@ -1,3 +1,4 @@
+import { ORGANIZER_TERMS_REQUIRED_MESSAGE } from "@/lib/legal/organizer-terms";
 import { LOCKED_FIELD_LABELS, type LockedField } from "@/lib/organizer/post-approval";
 
 export const ORGANIZER_PIX_REQUIRED_MESSAGE =
@@ -6,6 +7,10 @@ export const ORGANIZER_PIX_REQUIRED_MESSAGE =
 /** Para a equipe: o evento é de um organizador que ainda não cadastrou o PIX. */
 export const ORGANIZER_PIX_REQUIRED_ADMIN_MESSAGE =
   "O organizador deste evento ainda não cadastrou a chave PIX. As vendas só abrem depois disso.";
+
+/** Para a equipe: o organizador ainda não aceitou a versão vigente dos Termos. */
+export const ORGANIZER_TERMS_REQUIRED_ADMIN_MESSAGE =
+  "O organizador deste evento ainda não aceitou a versão atual dos Termos. As vendas só abrem depois disso.";
 
 export const ORGANIZER_STATE_MESSAGES = {
   em_analise: "O evento está em análise. Toque em “Voltar para rascunho” para editar.",
@@ -23,6 +28,7 @@ export const ORGANIZER_STATE_MESSAGES = {
   sessoes_ativas: "Cancele todas as sessões ativas antes de concluir a exclusão.",
   organizador_inativo: "A conta deste organizador não está ativa.",
   sem_pix: ORGANIZER_PIX_REQUIRED_MESSAGE,
+  termos: ORGANIZER_TERMS_REQUIRED_MESSAGE,
   estado: "Esta ação não está disponível agora. Recarregue a página.",
 } as const;
 const STATE_MESSAGES: Record<string, string> = ORGANIZER_STATE_MESSAGES;
@@ -52,6 +58,7 @@ export function organizerErrorMessage(dbMessage: string, context: OrganizerError
   }
   const estado = dbMessage.match(/ORG_ESTADO:([a-z_]+)/);
   if (estado?.[1] === "sem_pix" && context.area === "admin") return ORGANIZER_PIX_REQUIRED_ADMIN_MESSAGE;
+  if (estado?.[1] === "termos" && context.area === "admin") return ORGANIZER_TERMS_REQUIRED_ADMIN_MESSAGE;
   if (estado) return STATE_MESSAGES[estado[1]] ?? STATE_MESSAGES.estado;
   if (dbMessage.includes("ORG_ESTADO")) {
     return dbMessage.includes("só abre vendas depois de aprovado") ? STATE_MESSAGES.nao_aprovado : STATE_MESSAGES.estado;
