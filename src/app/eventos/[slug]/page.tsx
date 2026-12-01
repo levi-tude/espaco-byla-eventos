@@ -10,7 +10,7 @@ import { MeiaEntradaInfo } from "@/components/public/MeiaEntradaInfo";
 import { FeeNote } from "@/components/public/FeeNote";
 import { SessionPicker } from "@/components/public/SessionPicker";
 import { BackLink } from "@/components/ui/BackLink";
-import { ButtonLink } from "@/components/ui/Button";
+import { ButtonLink, buttonClasses } from "@/components/ui/Button";
 import { CoverImage } from "@/components/ui/CoverImage";
 import { Notice } from "@/components/ui/Notice";
 import { StickyActionBar } from "@/components/ui/StickyActionBar";
@@ -37,6 +37,7 @@ import {
   sessionIsBuyable,
 } from "@/lib/domain/sessions";
 import { unitContentsLabel } from "@/lib/domain/ticket-types";
+import { venueLocation } from "@/lib/events/venue-location";
 import { loadEventGallery } from "@/lib/media/gallery";
 import {
   SHARE_IMAGE_HEIGHT,
@@ -227,6 +228,7 @@ export default async function EventoPublicoPage({
     : multi
       ? daysLabel(visible.map((session) => session.startsAt))
       : dateFormatter.format(new Date(visible[0]?.startsAt ?? event.starts_at));
+  const location = venueLocation(event.venue);
 
   return (
     <main
@@ -368,6 +370,41 @@ export default async function EventoPublicoPage({
             ) : null}
             <MeiaEntradaInfo />
             <EventGallery eventName={event.name} images={gallery} />
+            {location ? (
+              <section
+                aria-labelledby="localizacao-titulo"
+                className="mt-8 rounded-2xl border border-byla-border bg-byla-surface p-5 sm:p-6"
+              >
+                <h2
+                  className="flex items-center gap-2 text-lg font-semibold text-foreground"
+                  id="localizacao-titulo"
+                >
+                  <MapPin aria-hidden className="h-5 w-5 text-byla-accent-text" />
+                  Localização
+                </h2>
+                <p className="mt-3 text-base font-semibold text-foreground">{location.title}</p>
+                {location.address ? (
+                  <p className="mt-1 text-base leading-7 text-byla-muted">{location.address}</p>
+                ) : null}
+                <div className="mt-4 overflow-hidden rounded-xl border border-byla-border">
+                  <iframe
+                    className="h-64 w-full border-0 sm:h-72"
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                    src={location.embedUrl}
+                    title={`Mapa de localização: ${location.title}`}
+                  />
+                </div>
+                <a
+                  className={buttonClasses({ variant: "secondary", className: "mt-4" })}
+                  href={location.mapsUrl}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  Abrir no Google Maps
+                </a>
+              </section>
+            ) : null}
           </div>
         </div>
       </div>

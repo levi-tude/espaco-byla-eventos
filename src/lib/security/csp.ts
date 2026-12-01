@@ -40,7 +40,7 @@ export function buildContentSecurityPolicy({
     "img-src 'self' data: blob: https:",
     `font-src 'self' data: ${mp}`,
     `connect-src 'self' ${supabaseUrl ?? ""} ${mp} ${TURNSTILE_HOST}${isDev ? " ws: wss:" : ""}`,
-    `frame-src 'self' ${mp} ${TURNSTILE_HOST}`,
+    `frame-src 'self' ${mp} ${TURNSTILE_HOST} https://www.google.com`,
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
     "object-src 'none'",
