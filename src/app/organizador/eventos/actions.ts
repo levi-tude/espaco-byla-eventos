@@ -133,12 +133,12 @@ async function uniqueSlug(admin: Admin, name: string): Promise<string> {
   return resolveUniqueSlug(base, (data ?? []).map(({ slug }) => slug));
 }
 
-type EventRow = { slug: string; name: string; cover_image_url: string | null };
+type EventRow = { slug: string; name: string; cover_image_url: string | null; sales_open: boolean };
 
 async function loadEvent(admin: Admin, id: string): Promise<EventRow | null> {
   const { data } = await admin
     .from("events")
-    .select("slug, name, cover_image_url")
+    .select("slug, name, cover_image_url, sales_open")
     .eq("id", id)
     .maybeSingle();
   return data ?? null;
@@ -208,13 +208,19 @@ async function updateOrganizerEventOrThrow(id: string, input: EventInput): Promi
   assertEventId(id);
   const { userId } = await requireOwnEvent(id);
   const admin = createAdminClient();
-  await assertOrganizerTermsAccepted(await createServerClient(), userId);
+  const session = await createServerClient();
+  await assertOrganizerTermsAccepted(session, userId);
   await assertSaveLimit(admin, userId);
   const normalized = normalizeEventInput(input);
   assertCoverIsOwnUpload(normalized.coverImageUrl);
   await assertCoverUploaded(normalized.coverImageUrl);
   await assertCoverNotShared(admin, normalized.coverImageUrl, id);
   const previous = await loadEvent(admin, id);
+  // Evento já à venda: sessão nova nasce à venda, então exige PIX (o banco também fecha
+  // a sessão nova se faltar PIX). Editar só o que já existe não depende do PIX.
+  if (previous?.sales_open && normalized.sessions.some((item) => item.id === null)) {
+    await assertOrganizerPixConfigured(session, userId);
+  }
 
   const { error } = await admin.rpc("save_event_with_sessions", {
     p_event_id: id,
@@ -241,6 +247,13 @@ async function updateOrganizerEventOrThrow(id: string, input: EventInput): Promi
 
   revalidateOrganizerSurfaces(id);
   revalidatePublicSurfaces(previous?.slug);
+}
+
+/** Abrir vendas (evento ou sessão): Termos vigentes e PIX. O banco confere de novo. */
+async function assertCanOpenSales(userId: string): Promise<void> {
+  const session = await createServerClient();
+  await assertOrganizerTermsAccepted(session, userId);
+  await assertOrganizerPixConfigured(session, userId);
 }
 
 /** Enviar e voltar para rascunho dividem o mesmo limite por conta. */
@@ -283,7 +296,7 @@ async function setOrganizerEventSalesOrThrow(id: string, open: boolean): Promise
   assertEventId(id);
   if (typeof open !== "boolean") throw new ActionError("Valor inválido.");
   const { userId } = await requireOwnEvent(id);
-  if (open) await assertOrganizerPixConfigured(await createServerClient(), userId);
+  if (open) await assertCanOpenSales(userId);
   const admin = createAdminClient();
   const { error } = await admin.rpc("set_event_sales_open", {
     p_actor: userId,
@@ -316,7 +329,7 @@ async function setOrganizerSessionSalesOrThrow(sessionId: string, open: boolean)
     .maybeSingle();
   if (!session?.event_id) throw new ActionError(EVENT_NOT_FOUND_MESSAGE);
   const { userId } = await requireOwnEvent(session.event_id);
-  if (open) await assertOrganizerPixConfigured(await createServerClient(), userId);
+  if (open) await assertCanOpenSales(userId);
 
   const { error } = await admin.rpc("set_session_sales_open", {
     p_session_id: sessionId,

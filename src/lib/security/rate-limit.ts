@@ -36,6 +36,9 @@ export const RATE_LIMITS = {
   /** Login com senha do organizador (ação no servidor: limite por visitante e por e-mail, não pelo IP do site). */
   organizerLoginPerIp: { bucket: "org-login:ip", limit: 25, windowSeconds: 900 },
   organizerLoginPerEmail: { bucket: "org-login:email", limit: 8, windowSeconds: 900 },
+  /** Login com senha da equipe: mesma regra do organizador, em baldes próprios. */
+  staffLoginPerIp: { bucket: "staff-login:ip", limit: 25, windowSeconds: 900 },
+  staffLoginPerEmail: { bucket: "staff-login:email", limit: 8, windowSeconds: 900 },
   /** Código de ingresso restrito (bolsista etc.) no checkout. */
   ticketUnlockPerIp: { bucket: "ticket-unlock:ip", limit: 10, windowSeconds: 3600 },
   organizerSavePerUser: { bucket: "org-save:user", limit: 120, windowSeconds: 3600 },

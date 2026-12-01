@@ -62,11 +62,15 @@ function daysLabel(startsAt: readonly string[]) {
   return `De ${days[0]} a ${days.at(-1)}`;
 }
 
+const PUBLIC_EVENT_COLUMNS =
+  "id, slug, name, description, venue, starts_at, cover_image_url, sales_open" as const;
+
 const loadPublicEvent = cache(async (slug: string) => {
   const supabase = await createServerClient();
   const { data: event } = await supabase
     .from("events")
-    .select("*")
+    // Só colunas públicas: o anon não lê as colunas internas (moderação/auditoria).
+    .select(PUBLIC_EVENT_COLUMNS)
     .eq("slug", slug)
     .maybeSingle();
   return { supabase, event };

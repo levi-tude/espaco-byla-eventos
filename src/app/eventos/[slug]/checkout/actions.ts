@@ -185,6 +185,8 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
   const selectedIds = [...quantities.entries()]
     .filter(([, qty]) => qty > 0)
     .map(([ticketTypeId]) => ticketTypeId);
+  // Tipo restrito liberado → hash do código (vai no item; o banco confere de novo).
+  const unlockHashByType = new Map<string, string>();
   if (selectedIds.length) {
     const { data: lockedTypes, error: lockedError } = await admin
       .from("ticket_types")
@@ -206,9 +208,10 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
             unlock.codeHash,
           )
         : new Set<string>();
-      if (locked.some((row) => !allowed.has(row.id))) {
+      if (!unlock || locked.some((row) => !allowed.has(row.id))) {
         return { error: RESTRICTED_TYPE_MESSAGE };
       }
+      for (const row of locked) unlockHashByType.set(row.id, unlock.codeHash);
     }
   }
 
@@ -216,7 +219,12 @@ export async function startCheckout(input: CheckoutInput): Promise<CheckoutResul
   const provider = getPaymentProvider();
   const items = [...quantities.entries()]
     .filter(([, qty]) => qty > 0)
-    .map(([ticketTypeId, qty]) => ({ ticket_type_id: ticketTypeId, qty }));
+    .map(([ticketTypeId, qty]) => {
+      const unlockCodeHash = unlockHashByType.get(ticketTypeId);
+      return unlockCodeHash
+        ? { ticket_type_id: ticketTypeId, qty, unlock_code_hash: unlockCodeHash }
+        : { ticket_type_id: ticketTypeId, qty };
+    });
   const { data: order, error: orderError } = await admin
     .rpc("create_checkout_order", {
       p_event_id: event.id,
@@ -281,6 +289,7 @@ async function checkoutRefusal(
     };
   }
   if (message.includes("LIMITE_PESSOAS")) return { error: LIMIT_MESSAGE };
+  if (message.includes("TIPO_RESTRITO")) return { error: RESTRICTED_TYPE_MESSAGE };
   if (message.includes("TIPO_INDISPONIVEL")) return { error: UNAVAILABLE_MESSAGE };
   // SESSAO_ENCERRADA: venda fechada pela equipe ou 5 min depois do início.
   const multi = sessionId !== null && (await activeSessionCount(admin, eventId)) > 1;

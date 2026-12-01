@@ -176,7 +176,7 @@ try {
     await q(`insert into public.organizer_profiles (user_id, full_name, public_name, phone, pix_key_type, pix_key,
       pix_holder_name, pix_holder_document, terms_version, terms_accepted_at, invite_id, status, status_reason)
       values ($1, 'Fulana de Tal', $2, '71900000001', 'cpf', '52998224725', 'Fulana de Tal', '52998224725',
-              '2026-10-14', now(), gen_random_uuid(), $3, case when $3 = 'ativo' then null else 'Conta de teste parada' end)`,
+              '2026-10-19', now(), gen_random_uuid(), $3, case when $3 = 'ativo' then null else 'Conta de teste parada' end)`,
     [id, publicName, status]);
     return { id, sid: await newSession(id, true) };
   };
@@ -299,7 +299,7 @@ try {
     () => q(`insert into public.organizer_profiles (user_id, full_name, public_name, phone, pix_key_type, pix_key,
              pix_holder_name, pix_holder_document, terms_version, terms_accepted_at, invite_id)
              values ($1, 'Fulana de Tal', 'X', '71900000001', 'cpf', '52998224725', 'Fulana de Tal', '52998224725',
-                     '2026-10-14', now(), gen_random_uuid())`, [sec.id]), /ORG_ACESSO/);
+                     '2026-10-19', now(), gen_random_uuid())`, [sec.id]), /ORG_ACESSO/);
   await rejects("2. organizador não vira equipe: ORG_ACESSO",
     () => q("insert into public.staff_profiles (user_id, display_name) values ($1, 'X')", [orgA.id]), /ORG_ACESSO/);
 
@@ -369,7 +369,7 @@ try {
   const accept = (hash, userId, { type = "cpf", key = "52998224725", doc = "52998224725" } = {}) => svc(
     `select public.accept_organizer_invite(p_token_hash => $1, p_user_id => $2, p_full_name => 'Fulana de Tal',
             p_public_name => 'Produtora C', p_phone => '71900000001', p_pix_key_type => $3, p_pix_key => $4,
-            p_pix_holder_name => 'Fulana de Tal', p_pix_holder_document => $5, p_terms_version => '2026-10-14')`,
+            p_pix_holder_name => 'Fulana de Tal', p_pix_holder_document => $5, p_terms_version => '2026-10-19')`,
     [hash, userId, type, key, doc]);
 
   await rejects("4. hash fora do formato: ORG_CONVITE", () => invite("abc"), /^ORG_CONVITE/);

@@ -117,7 +117,7 @@ try {
   };
   const hasCron = (await db.query("select count(*)::int as n from pg_available_extensions where name = 'pg_cron'")).rows[0].n > 0;
   const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
-  check("a migration nova é a última", files.at(-1) === THIS_MIGRATION, files.slice(-2).join(","));
+  check("a migration nova está na pasta", files.includes(THIS_MIGRATION), files.slice(-2).join(","));
   let skipped = 0;
   for (const file of files) {
     const sql = migrationSql(file);
@@ -179,7 +179,7 @@ try {
     await q(`insert into public.organizer_profiles (user_id, full_name, public_name, phone, pix_key_type, pix_key,
       pix_holder_name, pix_holder_document, terms_version, terms_accepted_at, invite_id, status, status_reason)
       values ($1, 'Fulana de Tal', $2, '71900000001', 'cpf', '52998224725', 'Fulana de Tal', '52998224725',
-              '2026-10-14', now(), gen_random_uuid(), $3, case when $3 = 'ativo' then null else 'Conta de teste parada' end)`,
+              '2026-10-19', now(), gen_random_uuid(), $3, case when $3 = 'ativo' then null else 'Conta de teste parada' end)`,
     [id, publicName, status]);
     return { id, sid: await newSession(id, true) };
   };
@@ -232,7 +232,7 @@ try {
   const verifyCode = (hash, code) => scalar("select public.verify_invite_email_code($1, $2) as v", [hash, code]);
   const accept = (hash, userId, pix = null) => scalar(
     `select public.accept_organizer_invite(p_token_hash => $1, p_user_id => $2, p_full_name => 'Fulana Nova',
-            p_public_name => 'Produtora Nova', p_phone => '71900000009', p_terms_version => '2026-10-14',
+            p_public_name => 'Produtora Nova', p_phone => '71900000009', p_terms_version => '2026-10-19',
             p_pix_key_type => $3, p_pix_key => $4, p_pix_holder_name => $5, p_pix_holder_document => $6) as v`,
     [hash, userId, pix?.type ?? null, pix?.key ?? null, pix?.holder ?? null, pix?.doc ?? null]);
   // Convite pronto para aceitar: gerado, e-mail confirmado e conta criada com o e-mail.
@@ -256,7 +256,7 @@ try {
   check("1. termos, nomes, WhatsApp e convite continuam obrigatórios",
     ["terms_version", "terms_accepted_at", "full_name", "public_name", "phone", "invite_id"].every((c) => nullable[c] === false));
 
-  const insertProfile = (id, pix, terms = "'2026-10-14'") => q(
+  const insertProfile = (id, pix, terms = "'2026-10-19'") => q(
     `insert into public.organizer_profiles (user_id, full_name, public_name, phone, pix_key_type, pix_key,
        pix_holder_name, pix_holder_document, terms_version, terms_accepted_at, invite_id)
      values ($1, 'Fulana', 'Produtora', '71900000001', $2, $3, $4, $5, ${terms}, now(), gen_random_uuid())`,
@@ -315,7 +315,7 @@ try {
   check("3. evento passa para a conta nova", ev1Row.organizer_id === inv1.userId);
   const prof1 = await one("select * from public.organizer_profiles where user_id = $1", [inv1.userId]);
   check("3. conta criada sem PIX, com Termos e ativa", prof1.pix_key_type === null && prof1.pix_key === null
-    && prof1.terms_version === "2026-10-14" && prof1.terms_accepted_at !== null && prof1.status === "ativo");
+    && prof1.terms_version === "2026-10-19" && prof1.terms_accepted_at !== null && prof1.status === "ativo");
   const assignAudit = await one(
     "select actor_user_id, actor_kind, details from public.audit_log where action = 'evento_dono_atribuido' and event_id = $1", [ev1]);
   check("3. atribuição no histórico, em nome de quem gerou o convite",

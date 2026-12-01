@@ -111,7 +111,7 @@ try {
     return hasTz ? text : text.replaceAll("'America/Sao_Paulo'", "'UTC'");
   };
   const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
-  check("a migration da meia é a última", files.at(-1) === MIGRATION, files.at(-1));
+  check("a migration da meia está na pasta", files.includes(MIGRATION), files.at(-1));
   for (const file of files) await db.query(migrationSql(file));
   console.log(`aplicadas ${files.length} migrations`);
   await db.query(migrationSql(MIGRATION));
@@ -162,7 +162,7 @@ try {
     await q(`insert into public.organizer_profiles (user_id, full_name, public_name, phone, pix_key_type, pix_key,
       pix_holder_name, pix_holder_document, terms_version, terms_accepted_at, invite_id, status)
       values ($1, 'Fulana de Tal', $2, '71900000001', 'cpf', '52998224725', 'Fulana de Tal', '52998224725',
-              '2026-10-14', now(), gen_random_uuid(), 'ativo')`, [id, publicName]);
+              '2026-10-19', now(), gen_random_uuid(), 'ativo')`, [id, publicName]);
     return { id, sid: await newSession(id, true) };
   };
 
