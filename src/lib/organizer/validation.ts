@@ -112,7 +112,10 @@ function parsePixKey(type: PixKeyType, value: unknown, holderDocument: string): 
   return fail("A chave aleatória tem 32 letras e números (pode colar com ou sem traços).");
 }
 
-export function parseOrganizerProfile(input: unknown): FieldResult<OrganizerProfileInput> {
+export type OrganizerBasicsInput = Pick<OrganizerProfileInput, "fullName" | "publicName" | "phone">;
+
+/** Dados do cadastro sem o PIX (o PIX fica para depois, em "Minha conta"). */
+export function parseOrganizerBasics(input: unknown): FieldResult<OrganizerBasicsInput> {
   const data = record(input);
   if (!data) return fail("Confira os dados e tente de novo.");
   const fullName = text(data.fullName, 2, 120, "Informe seu nome completo (de 2 a 120 caracteres).");
@@ -121,9 +124,15 @@ export function parseOrganizerProfile(input: unknown): FieldResult<OrganizerProf
   if (!publicName.ok) return publicName;
   const phone = parsePhoneDigits(data.phone);
   if (!phone) return fail("Informe o WhatsApp com DDD.");
-  const pix = parsePixDetails(data);
+  return { ok: true, value: { fullName: fullName.value, publicName: publicName.value, phone } };
+}
+
+export function parseOrganizerProfile(input: unknown): FieldResult<OrganizerProfileInput> {
+  const basics = parseOrganizerBasics(input);
+  if (!basics.ok) return basics;
+  const pix = parsePixDetails(input);
   if (!pix.ok) return pix;
-  return { ok: true, value: { fullName: fullName.value, publicName: publicName.value, phone, ...pix.value } };
+  return { ok: true, value: { ...basics.value, ...pix.value } };
 }
 
 export type PixDetailsInput = Pick<OrganizerProfileInput, "pixKeyType" | "pixKey" | "pixHolderName" | "pixHolderDocument">;

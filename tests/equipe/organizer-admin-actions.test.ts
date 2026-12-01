@@ -151,6 +151,7 @@ describe("createInvite", () => {
       p_label: "Peça de dezembro",
       p_request_id: null,
       p_target_user_id: null,
+      p_event_id: null,
     });
     expect(JSON.stringify(mocks.adminRpc.mock.calls)).not.toContain(token);
 
@@ -200,6 +201,33 @@ describe("createInvite", () => {
     const result = await createInvite(input as never);
     expect(result.ok).toBe(false);
     expect(serviceCalls()).toHaveLength(0);
+  });
+
+  it("evento da casa opcional vai junto (id conferido antes do banco)", async () => {
+    const EVENT_ID = "00000000-0000-4000-8000-0000000000e1";
+    expect(await createInvite({ label: "", eventId: EVENT_ID })).toMatchObject({ ok: true });
+    expect(serviceCalls("create_organizer_invite")[0][1]).toMatchObject({ p_event_id: EVENT_ID });
+
+    vi.clearAllMocks();
+    expect(await createInvite({ label: "", eventId: "nao-e-uuid" })).toEqual({
+      ok: false,
+      error: "Este evento já tem organizador ou foi excluído. Atualize a página e escolha outro.",
+    });
+    expect(serviceCalls("create_organizer_invite")).toEqual([]);
+  });
+
+  it("evento que já tem dono, foi excluído ou já tem convite ativo → mensagem clara", async () => {
+    const EVENT_ID = "00000000-0000-4000-8000-0000000000e1";
+    as("admin", { create_organizer_invite: { error: { message: "ORG_DONO: Evento não encontrado." } } });
+    expect(await createInvite({ label: "", eventId: EVENT_ID })).toEqual({
+      ok: false,
+      error: "Este evento já tem organizador ou foi excluído. Atualize a página e escolha outro.",
+    });
+    as("admin", { create_organizer_invite: { error: { message: "ORG_CONVITE:evento_ja_convidado" } } });
+    expect(await createInvite({ label: "", eventId: EVENT_ID })).toEqual({
+      ok: false,
+      error: "Já existe um convite ativo para este evento. Revogue o anterior antes de gerar outro.",
+    });
   });
 
   it("ORG_LIMITE → mensagem de limite de tentativas", async () => {

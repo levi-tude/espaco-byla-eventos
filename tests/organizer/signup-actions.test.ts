@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   areaEnabled: vi.fn(),
   sendLoginCodeEmail: vi.fn(),
   alertTeamOrphanAccount: vi.fn(),
+  enter: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -51,6 +52,7 @@ vi.mock("@/lib/organizer/settings", () => ({
 }));
 vi.mock("@/lib/email/send-login-code", () => ({ sendLoginCodeEmail: mocks.sendLoginCodeEmail }));
 vi.mock("@/app/organizador/verificar/actions", () => ({ startOrganizerLoginAction: vi.fn() }));
+vi.mock("@/lib/auth/signup-entry", () => ({ enterOrganizerAreaAfterSignup: mocks.enter }));
 
 import {
   checkInvite,
@@ -118,6 +120,7 @@ beforeEach(() => {
   mocks.createUser.mockResolvedValue({ data: { user: { id: USER_ID } }, error: null });
   mocks.deleteUser.mockResolvedValue({ data: {}, error: null });
   mocks.alertTeamOrphanAccount.mockResolvedValue(undefined);
+  mocks.enter.mockResolvedValue("/organizador?bemvindo=1");
   database();
 });
 afterEach(() => {
@@ -316,9 +319,20 @@ describe("completeOrganizerSignup", () => {
 
   it("perfil inválido volta com a mensagem do campo", async () => {
     happyDatabase();
-    const result = await completeOrganizerSignup(TOKEN, { ...input, profile: { ...validProfile, pixHolderDocument: "111.111.111-11" } });
-    expect(result).toEqual({ ok: false, error: "Confira o CPF ou CNPJ do titular." });
+    const result = await completeOrganizerSignup(TOKEN, { ...input, profile: { ...validProfile, phone: "7190000" } });
+    expect(result).toEqual({ ok: false, error: "Informe o WhatsApp com DDD." });
     expect(mocks.createUser).not.toHaveBeenCalled();
+  });
+
+  it("PIX não faz parte do cadastro: mesmo inválido ou vindo do navegador, não vai ao banco", async () => {
+    happyDatabase();
+    const result = await completeOrganizerSignup(TOKEN, {
+      ...input,
+      profile: { ...validProfile, pixHolderDocument: "111.111.111-11" },
+    });
+    expect(result).toMatchObject({ ok: true });
+    const [, args] = calls("accept_organizer_invite")[0] as [string, Record<string, unknown>];
+    expect(Object.keys(args).filter((key) => key.startsWith("p_pix"))).toEqual([]);
   });
 
   it("senha curta volta com a mensagem do campo", async () => {
@@ -371,7 +385,10 @@ describe("completeOrganizerSignup", () => {
     happyDatabase();
     const sneaky = { ...input, email: "outra@exemplo.com", profile: { ...validProfile, email: "outra@exemplo.com" } };
 
-    expect(await completeOrganizerSignup(TOKEN, sneaky as typeof input)).toEqual({ ok: true, data: { email: "fulana@exemplo.com" } });
+    expect(await completeOrganizerSignup(TOKEN, sneaky as typeof input)).toEqual({
+      ok: true,
+      data: { email: "fulana@exemplo.com", next: "/organizador?bemvindo=1" },
+    });
 
     expect(mocks.rpc).toHaveBeenCalledWith("invite_verified_email", { p_token_hash: TOKEN_HASH });
     expect(mocks.createUser).toHaveBeenCalledTimes(1);
@@ -384,14 +401,46 @@ describe("completeOrganizerSignup", () => {
       p_full_name: "Fulana de Tal",
       p_public_name: "Produções Fulana",
       p_phone: "71900000003",
-      p_pix_key_type: "cpf",
-      p_pix_key: "52998224725",
-      p_pix_holder_name: "Fulana de Tal",
-      p_pix_holder_document: "52998224725",
       p_terms_version: ORGANIZER_TERMS_VERSION,
     });
     expect(mocks.deleteUser).not.toHaveBeenCalled();
     expectNoPlainToken();
+
+    // Entra direto (sem segundo código), com o e-mail do banco e o hash do convite.
+    expect(mocks.enter).toHaveBeenCalledTimes(1);
+    expect(mocks.enter).toHaveBeenCalledWith({
+      tokenHash: TOKEN_HASH,
+      userId: USER_ID,
+      email: "fulana@exemplo.com",
+      password: "Maracuja-azul-2026",
+      remember: false,
+      destination: "/organizador?bemvindo=1",
+    });
+    expect(mocks.sendLoginCodeEmail).not.toHaveBeenCalled();
+  });
+
+  it("convite com evento da casa: entra direto no evento atribuído; lembra o aparelho se pedido", async () => {
+    const EVENT_ID = "00000000-0000-4000-8000-0000000000e1";
+    happyDatabase({ accept_organizer_invite: { data: EVENT_ID } });
+    mocks.enter.mockResolvedValue(`/organizador/eventos/${EVENT_ID}?bemvindo=1`);
+
+    expect(await completeOrganizerSignup(TOKEN, { ...input, rememberDevice: true })).toEqual({
+      ok: true,
+      data: { email: "fulana@exemplo.com", next: `/organizador/eventos/${EVENT_ID}?bemvindo=1` },
+    });
+    expect(mocks.enter).toHaveBeenCalledWith(
+      expect.objectContaining({ remember: true, destination: `/organizador/eventos/${EVENT_ID}?bemvindo=1` }),
+    );
+  });
+
+  it("conta criada mas a entrada falhou: sucesso com next nulo (a tela mostra Entrar)", async () => {
+    happyDatabase();
+    mocks.enter.mockResolvedValue(null);
+    expect(await completeOrganizerSignup(TOKEN, input)).toEqual({
+      ok: true,
+      data: { email: "fulana@exemplo.com", next: null },
+    });
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
   });
 
   it("createUser falha: mensagem genérica e nada de aceitar o convite", async () => {
@@ -417,6 +466,7 @@ describe("completeOrganizerSignup", () => {
     expect(await completeOrganizerSignup(TOKEN, input)).toEqual({ ok: false, error: ACCOUNT_FAILED });
     expect(mocks.deleteUser).toHaveBeenCalledWith(USER_ID);
     expect(mocks.alertTeamOrphanAccount).not.toHaveBeenCalled();
+    expect(mocks.enter).not.toHaveBeenCalled();
     const logged = JSON.stringify(log.mock.calls);
     for (const secret of ["fulana@exemplo.com", "52998224725", TOKEN, "Maracuja-azul-2026"]) expect(logged).not.toContain(secret);
   });

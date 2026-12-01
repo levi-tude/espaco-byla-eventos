@@ -24,6 +24,7 @@ import { isGalleryPathForEvent } from "@/lib/media/paths";
 import { removeMediaObjects } from "@/lib/media/storage";
 import { organizerErrorMessage } from "@/lib/organizer/errors";
 import { notifyTeam, notifyTeamEventSubmitted, organizerNoticeLink } from "@/lib/organizer/notify";
+import { assertOrganizerPixConfigured } from "@/lib/organizer/pix-gate";
 import { assertOrganizerTermsAccepted } from "@/lib/organizer/terms-gate";
 import { parseChangeWhat, parseReason } from "@/lib/organizer/validation";
 import { consumeRateLimit, RATE_LIMIT_MESSAGE, RATE_LIMITS } from "@/lib/security/rate-limit";
@@ -253,7 +254,9 @@ async function submitEventForApprovalOrThrow(id: string): Promise<undefined> {
   assertEventId(id);
   const { userId } = await requireOwnEvent(id);
   const admin = createAdminClient();
-  await assertOrganizerTermsAccepted(await createServerClient(), userId);
+  const session = await createServerClient();
+  await assertOrganizerTermsAccepted(session, userId);
+  await assertOrganizerPixConfigured(session, userId);
   await assertSubmitLimit(admin, userId);
   const { error } = await admin.rpc("submit_event_for_approval", { p_actor: userId, p_event_id: id });
   if (error) throw dbError(error, "Não foi possível enviar o evento.", "enviar para aprovação");
@@ -280,6 +283,7 @@ async function setOrganizerEventSalesOrThrow(id: string, open: boolean): Promise
   assertEventId(id);
   if (typeof open !== "boolean") throw new ActionError("Valor inválido.");
   const { userId } = await requireOwnEvent(id);
+  if (open) await assertOrganizerPixConfigured(await createServerClient(), userId);
   const admin = createAdminClient();
   const { error } = await admin.rpc("set_event_sales_open", {
     p_actor: userId,
@@ -312,6 +316,7 @@ async function setOrganizerSessionSalesOrThrow(sessionId: string, open: boolean)
     .maybeSingle();
   if (!session?.event_id) throw new ActionError(EVENT_NOT_FOUND_MESSAGE);
   const { userId } = await requireOwnEvent(session.event_id);
+  if (open) await assertOrganizerPixConfigured(await createServerClient(), userId);
 
   const { error } = await admin.rpc("set_session_sales_open", {
     p_session_id: sessionId,

@@ -56,6 +56,15 @@ describe("mensagens dos erros do banco", () => {
     expect(organizerErrorMessage("outra coisa")).toBeNull();
   });
 
+  it("PIX pendente: o organizador é mandado para Minha conta; a equipe vê o motivo", () => {
+    expect(organizerErrorMessage("ORG_ESTADO:sem_pix")).toBe(
+      "Cadastre sua chave PIX em “Minha conta” antes de enviar o evento para aprovação ou abrir as vendas.",
+    );
+    expect(organizerErrorMessage("ORG_ESTADO:sem_pix", { area: "admin" })).toBe(
+      "O organizador deste evento ainda não cadastrou a chave PIX. As vendas só abrem depois disso.",
+    );
+  });
+
   it("mudança: lista na ordem da tela, sem repetir, como o banco manda (ordem alfabética)", () => {
     expect(organizerErrorMessage("ORG_ESTADO:mudanca:horario,local,lotacao,nome,preco")).toBe(
       "Depois da aprovação, mudar nome do evento, local, horário, preço e lugares precisa ser pedido à ACDH Eventos (botão “Pedir mudança”).",

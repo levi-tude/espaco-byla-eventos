@@ -117,11 +117,12 @@ export type Database = {
           full_name: string;
           invite_id: string;
           phone: string;
-          pix_holder_document: string;
-          pix_holder_name: string;
-          pix_key: string;
+          /** As 4 colunas do PIX são nulas juntas enquanto o PIX está pendente (conta nova). */
+          pix_holder_document: string | null;
+          pix_holder_name: string | null;
+          pix_key: string | null;
           pix_key_changed_at: string | null;
-          pix_key_type: string;
+          pix_key_type: string | null;
           public_name: string;
           status: string;
           status_reason: string | null;
@@ -1331,6 +1332,8 @@ export type Database = {
           p_request_id: string | null;
           p_target_user_id: string | null;
           p_token_hash: string;
+          /** Evento da casa (sem organizador) atribuído ao aceitar o convite. */
+          p_event_id?: string | null;
         };
         Returns: string;
       };
@@ -1349,6 +1352,8 @@ export type Database = {
           status: string;
           used_at: string | null;
           used_by_public_name: string | null;
+          event_id: string | null;
+          event_name: string | null;
         }[];
       };
       check_organizer_invite: {
@@ -1371,16 +1376,43 @@ export type Database = {
         Args: {
           p_full_name: string;
           p_phone: string;
-          p_pix_holder_document: string;
-          p_pix_holder_name: string;
-          p_pix_key: string;
-          p_pix_key_type: string;
+          /** PIX opcional: as 4 juntas ou nenhuma (PIX pendente). */
+          p_pix_holder_document?: string | null;
+          p_pix_holder_name?: string | null;
+          p_pix_key?: string | null;
+          p_pix_key_type?: string | null;
           p_public_name: string;
           p_terms_version: string;
           p_token_hash: string;
           p_user_id: string;
         };
-        Returns: undefined;
+        /** Id do evento da casa atribuído pelo convite, ou null. */
+        Returns: string | null;
+      };
+      verify_signup_session: {
+        Args: {
+          p_device_label?: string | null;
+          p_device_token?: string | null;
+          p_session_id: string;
+          p_token_hash: string;
+          p_user_id: string;
+        };
+        Returns: string;
+      };
+      register_first_pix_key: {
+        Args: {
+          p_actor: string;
+          p_code: string;
+          p_holder_document: string;
+          p_holder_name: string;
+          p_pix_key: string;
+          p_pix_key_type: string;
+        };
+        Returns: Json;
+      };
+      organizer_pix_missing: {
+        Args: { p_organizer_id: string };
+        Returns: boolean;
       };
       use_password_reset_invite: {
         Args: { p_token_hash: string };
@@ -1430,10 +1462,10 @@ export type Database = {
           events_count: number;
           full_name: string;
           phone: string;
-          pix_holder_document_masked: string;
-          pix_holder_name: string;
-          pix_key_masked: string;
-          pix_key_type: string;
+          pix_holder_document_masked: string | null;
+          pix_holder_name: string | null;
+          pix_key_masked: string | null;
+          pix_key_type: string | null;
           public_name: string;
           status: string;
           user_id: string;

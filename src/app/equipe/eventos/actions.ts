@@ -15,6 +15,7 @@ import {
   sessionLabels,
   UUID_PATTERN,
 } from "@/lib/events/event-input";
+import { ORGANIZER_PIX_REQUIRED_ADMIN_MESSAGE } from "@/lib/organizer/errors";
 import { assertCoverUploaded, removeReplacedCover } from "@/lib/media/cover-check";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
@@ -221,6 +222,9 @@ async function setSalesOpenOrThrow(id: string, open: boolean): Promise<undefined
     .eq("id", id);
 
   if (error) {
+    if (open && error.message.includes("ORG_ESTADO:sem_pix")) {
+      throw new ActionError(ORGANIZER_PIX_REQUIRED_ADMIN_MESSAGE);
+    }
     throw new ActionError(
       open ? "Não foi possível abrir a venda." : "Não foi possível fechar a venda.",
     );
@@ -264,6 +268,9 @@ async function setSessionSalesOpenOrThrow(sessionId: string, open: boolean): Pro
   if (error) {
     if (error.message.includes("SESSAO_INDISPONIVEL")) {
       throw new ActionError("Esta sessão não está mais disponível. Recarregue a página.");
+    }
+    if (open && error.message.includes("ORG_ESTADO:sem_pix")) {
+      throw new ActionError(ORGANIZER_PIX_REQUIRED_ADMIN_MESSAGE);
     }
     throw new ActionError(
       open ? "Não foi possível reabrir as vendas da sessão." : "Não foi possível encerrar as vendas da sessão.",

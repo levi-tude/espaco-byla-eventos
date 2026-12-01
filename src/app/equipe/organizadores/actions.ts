@@ -23,6 +23,7 @@ const RESET_HOURS = 24;
 
 const INVITE_ERROR = "Não foi possível gerar o convite. Confira os dados e tente de novo.";
 const RESET_ERROR = "Não foi possível gerar o link. Tente de novo.";
+const INVITE_EVENT_MESSAGE = "Este evento já tem organizador ou foi excluído. Atualize a página e escolha outro.";
 const ACCOUNT_NOT_FOUND = "Conta não encontrada.";
 const REASON_MESSAGE = `Escreva o motivo (de ${REASON_MIN} a ${REASON_MAX} caracteres).`;
 
@@ -57,6 +58,8 @@ function logRpcError(rpc: string, error: { code?: string }) {
 export async function createInvite(input: {
   label: string;
   requestId?: string | null;
+  /** Evento da casa (sem organizador) que passa para a conta nova ao aceitar o convite. */
+  eventId?: string | null;
 }): Promise<ActionResult<GeneratedLink>> {
   return runAction(async () => {
     const { userId } = await requireTeamAdmin();
@@ -67,6 +70,8 @@ export async function createInvite(input: {
     if (label.length > LABEL_MAX) throw new ActionError(`O apelido pode ter até ${LABEL_MAX} caracteres.`);
     const requestId = input.requestId ?? null;
     if (requestId !== null && !isUuid(requestId)) throw new ActionError("Pedido não encontrado.");
+    const eventId = input.eventId || null;
+    if (eventId !== null && !isUuid(eventId)) throw new ActionError(INVITE_EVENT_MESSAGE);
     const baseUrl = appUrl();
 
     const token = newInviteToken();
@@ -77,10 +82,15 @@ export async function createInvite(input: {
       p_label: label || null,
       p_request_id: requestId,
       p_target_user_id: null,
+      p_event_id: eventId,
     });
     if (error) {
       logRpcError("create_organizer_invite", error);
       if (error.message.includes("ORG_LIMITE")) throw new ActionError(RATE_LIMIT_MESSAGE);
+      if (error.message.includes("evento_ja_convidado")) {
+        throw new ActionError("Já existe um convite ativo para este evento. Revogue o anterior antes de gerar outro.");
+      }
+      if (eventId && error.message.includes("ORG_DONO")) throw new ActionError(INVITE_EVENT_MESSAGE);
       throw new ActionError(organizerErrorMessage(error.message, { area: "admin" }) ?? INVITE_ERROR);
     }
 

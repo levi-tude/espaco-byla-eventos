@@ -42,7 +42,13 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ rpc: mocks.adminRpc }),
 }));
 
-import { cancelPixChange, sendPixChangeCode, submitPixChange } from "@/app/organizador/conta/actions";
+import {
+  cancelPixChange,
+  sendPixChangeCode,
+  sendPixSetupCode,
+  submitFirstPix,
+  submitPixChange,
+} from "@/app/organizador/conta/actions";
 
 const userId = "00000000-0000-4000-8000-0000000000aa";
 const requestId = "00000000-0000-4000-8000-0000000000cc";
@@ -190,5 +196,59 @@ describe("cancelPixChange", () => {
   it("pedido de outra pessoa é recusado pelo banco", async () => {
     mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "ORG_ACESSO: x" } });
     expect(await cancelPixChange(requestId)).toEqual({ ok: false, error: "Você não tem acesso a esta ação." });
+  });
+});
+
+describe("primeiro cadastro do PIX (conta criada sem PIX)", () => {
+  it("sendPixSetupCode usa o mesmo código do banco, com o e-mail de cadastro", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: "ok", error: null });
+    expect((await sendPixSetupCode()).ok).toBe(true);
+    expect(mocks.adminRpc).toHaveBeenCalledWith("issue_organizer_action_code", {
+      p_actor: userId,
+      p_purpose: "pix_change",
+      p_code: "654321",
+    });
+    expect(mocks.sendLoginCodeEmail).toHaveBeenCalledWith({
+      to: "pessoa@exemplo.com",
+      code: "654321",
+      purpose: "cadastro_pix",
+    });
+  });
+
+  it("submitFirstPix grava na hora com a chave normalizada e atualiza a conta e o painel", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: { status: "ok" }, error: null });
+    expect(await submitFirstPix(validInput())).toEqual({ ok: true, data: undefined });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("register_first_pix_key", {
+      p_actor: userId,
+      p_code: "123456",
+      p_pix_key_type: "email",
+      p_pix_key: "nova@exemplo.com",
+      p_holder_name: "Titular Novo",
+      p_holder_document: "52998224725",
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/organizador/conta");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/organizador");
+    // Primeiro cadastro não vira pedido de troca para a equipe.
+    expect(mocks.notifyTeam).not.toHaveBeenCalled();
+  });
+
+  it("código errado volta como mensagem, sem gravar", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: { status: "invalido" }, error: null });
+    expect(await submitFirstPix(validInput())).toEqual({ ok: false, error: "Código incorreto. Confira e tente de novo." });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("PIX já cadastrado: orienta a usar a troca", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "ORG_ESTADO:estado", code: "P0001" } });
+    expect(await submitFirstPix(validInput())).toEqual({
+      ok: false,
+      error: "Sua chave PIX já está cadastrada. Para mudar, use “Trocar chave PIX”.",
+    });
+  });
+
+  it("dados inválidos ou sem código não chamam o banco", async () => {
+    expect(await submitFirstPix({ ...validInput(), code: "" })).toMatchObject({ ok: false });
+    expect(await submitFirstPix({ ...validInput(), pixHolderDocument: "111.111.111-11" })).toMatchObject({ ok: false });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 });

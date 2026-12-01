@@ -3,11 +3,13 @@
 import { ActionError, type ActionResult, runAction } from "@/lib/action-result";
 import { alertTeamOrphanAccount } from "@/lib/alerts/team-alert";
 import { generateLoginCode, normalizeLoginCode } from "@/lib/auth/login-code";
+import { postSignupDestination } from "@/lib/auth/session-claims";
+import { enterOrganizerAreaAfterSignup } from "@/lib/auth/signup-entry";
 import { sendLoginCodeEmail } from "@/lib/email/send-login-code";
 import { ORGANIZER_TERMS_VERSION } from "@/lib/legal/organizer-terms";
 import { hashInviteToken, isInviteTokenFormat } from "@/lib/organizer/invite-token";
 import { ORGANIZER_AREA_UNAVAILABLE_MESSAGE, organizerAreaEnabled } from "@/lib/organizer/settings";
-import { parseEmail, parseOrganizerProfile, parsePassword } from "@/lib/organizer/validation";
+import { parseEmail, parseOrganizerBasics, parsePassword } from "@/lib/organizer/validation";
 import { BOT_BLOCKED_MESSAGE, isBotRequest } from "@/lib/security/bot";
 import { clientIp, consumeRateLimit, RATE_LIMIT_MESSAGE, type RateLimitRule, RATE_LIMITS } from "@/lib/security/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,9 +37,12 @@ const VERIFY_STATUS_MESSAGES: Record<string, string> = {
 };
 
 export type CompleteSignupInput = {
+  /** Nome, nome público e WhatsApp. O PIX fica para depois, em "Minha conta". */
   profile: unknown;
   password: string;
   termsAccepted: boolean;
+  /** Lembrar este aparelho por 30 dias (como na tela do código). */
+  rememberDevice?: boolean;
 };
 
 /** Só o código ORG_* vai para o log: nunca e-mail, token, código ou documento. */
@@ -146,15 +151,17 @@ async function removeOrphanAccount(admin: AdminClient, userId: string): Promise<
 /**
  * Último passo. A conta só é criada depois de o banco confirmar convite e e-mail;
  * o e-mail da conta vem do banco (o confirmado pelo código), nunca do navegador.
+ * Depois do aceite, já entra (sem segundo código: ver enterOrganizerAreaAfterSignup).
+ * `next` nulo = não entrou; a tela mostra o botão "Entrar".
  */
 export async function completeOrganizerSignup(
   token: string,
   input: CompleteSignupInput,
-): Promise<ActionResult<{ email: string }>> {
+): Promise<ActionResult<{ email: string; next: string | null }>> {
   return runAction(async () => {
     const { tokenHash } = await openInvite(token);
     if (input?.termsAccepted !== true) throw new ActionError(TERMS_REQUIRED_MESSAGE);
-    const profile = parseOrganizerProfile(input.profile);
+    const profile = parseOrganizerBasics(input.profile);
     if (!profile.ok) throw new ActionError(profile.error);
     const names = [profile.value.fullName, profile.value.publicName];
     const password = parsePassword(input.password, { names });
@@ -184,16 +191,12 @@ export async function completeOrganizerSignup(
     }
 
     const value = profile.value;
-    const { error: acceptError } = await admin.rpc("accept_organizer_invite", {
+    const { data: assignedEventId, error: acceptError } = await admin.rpc("accept_organizer_invite", {
       p_token_hash: tokenHash,
       p_user_id: userId,
       p_full_name: value.fullName,
       p_public_name: value.publicName,
       p_phone: value.phone,
-      p_pix_key_type: value.pixKeyType,
-      p_pix_key: value.pixKey,
-      p_pix_holder_name: value.pixHolderName,
-      p_pix_holder_document: value.pixHolderDocument,
       p_terms_version: ORGANIZER_TERMS_VERSION,
     });
     if (acceptError) {
@@ -201,6 +204,15 @@ export async function completeOrganizerSignup(
       await removeOrphanAccount(admin, userId);
       throw new ActionError(ACCOUNT_FAILED_MESSAGE);
     }
-    return { email };
+
+    const next = await enterOrganizerAreaAfterSignup({
+      tokenHash,
+      userId,
+      email,
+      password: password.value,
+      remember: input.rememberDevice === true,
+      destination: postSignupDestination(assignedEventId),
+    });
+    return { email, next };
   }, ACCOUNT_FAILED_MESSAGE);
 }

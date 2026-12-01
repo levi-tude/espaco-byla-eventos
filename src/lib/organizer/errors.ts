@@ -1,5 +1,12 @@
 import { LOCKED_FIELD_LABELS, type LockedField } from "@/lib/organizer/post-approval";
 
+export const ORGANIZER_PIX_REQUIRED_MESSAGE =
+  "Cadastre sua chave PIX em “Minha conta” antes de enviar o evento para aprovação ou abrir as vendas.";
+
+/** Para a equipe: o evento é de um organizador que ainda não cadastrou o PIX. */
+export const ORGANIZER_PIX_REQUIRED_ADMIN_MESSAGE =
+  "O organizador deste evento ainda não cadastrou a chave PIX. As vendas só abrem depois disso.";
+
 export const ORGANIZER_STATE_MESSAGES = {
   em_analise: "O evento está em análise. Toque em “Voltar para rascunho” para editar.",
   capa: "Adicione uma capa antes de enviar para aprovação.",
@@ -15,6 +22,7 @@ export const ORGANIZER_STATE_MESSAGES = {
   check_in: "Este pedido já tem ingresso usado na entrada.",
   sessoes_ativas: "Cancele todas as sessões ativas antes de concluir a exclusão.",
   organizador_inativo: "A conta deste organizador não está ativa.",
+  sem_pix: ORGANIZER_PIX_REQUIRED_MESSAGE,
   estado: "Esta ação não está disponível agora. Recarregue a página.",
 } as const;
 const STATE_MESSAGES: Record<string, string> = ORGANIZER_STATE_MESSAGES;
@@ -43,6 +51,7 @@ export function organizerErrorMessage(dbMessage: string, context: OrganizerError
     return `Depois da aprovação, mudar ${joinLabels(mudanca[1].split(","))} precisa ser pedido à ACDH Eventos (botão “Pedir mudança”).`;
   }
   const estado = dbMessage.match(/ORG_ESTADO:([a-z_]+)/);
+  if (estado?.[1] === "sem_pix" && context.area === "admin") return ORGANIZER_PIX_REQUIRED_ADMIN_MESSAGE;
   if (estado) return STATE_MESSAGES[estado[1]] ?? STATE_MESSAGES.estado;
   if (dbMessage.includes("ORG_ESTADO")) {
     return dbMessage.includes("só abre vendas depois de aprovado") ? STATE_MESSAGES.nao_aprovado : STATE_MESSAGES.estado;

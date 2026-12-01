@@ -12,6 +12,7 @@ import { OrganizerEventTabs } from "@/components/organizer/OrganizerEventTabs";
 import { OpsRequestList, type OrganizerOpsRequest } from "@/components/organizer/OpsRequestList";
 import { formatEventDays, organizerEventStatus } from "@/components/organizer/OrganizerEventCard";
 import { OrganizerFinancePanel } from "@/components/organizer/OrganizerFinancePanel";
+import { OrganizerPixBanner, OrganizerWelcomeCard } from "@/components/organizer/OrganizerOnboarding";
 import { OrganizerNoAccess } from "@/components/organizer/OrganizerNoAccess";
 import { type OrganizerOrder, OrganizerOrderList } from "@/components/organizer/OrganizerOrderList";
 import {
@@ -43,6 +44,7 @@ import { payoutSituation } from "@/lib/organizer/finance";
 import { ORGANIZER_EVENT_TABS, type OrganizerEventTabId } from "@/lib/organizer/event-tabs";
 import { loadOrganizerEventFinance } from "@/lib/organizer/load-finance";
 import { lockedFieldsFor } from "@/lib/organizer/post-approval";
+import { readOrganizerPixStatus } from "@/lib/organizer/pix-gate";
 import { organizerAreaEnabled } from "@/lib/organizer/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPages } from "@/lib/supabase/paginate";
@@ -116,6 +118,7 @@ export default async function EventoOrganizadorPage({ params, searchParams }: Pr
   if (query.aba === "relatorio") redirect(`/organizador/eventos/${id}/relatorio`);
 
   const supabase = await createServerClient();
+  const pixStatusPromise = readOrganizerPixStatus(supabase, actor.userId);
   const { data: rawEvent, error: eventQueryError } = await supabase
     .from("events")
     .select(EVENT_SELECT)
@@ -409,9 +412,20 @@ export default async function EventoOrganizadorPage({ params, searchParams }: Pr
     }
   }
 
+  const pixPending = (await pixStatusPromise) === "pendente";
+  const justSignedUp = query.bemvindo === "1";
+
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-2 sm:px-6 sm:pt-4">
       <BackLink href="/organizador">Meus eventos</BackLink>
+      {justSignedUp ? (
+        <OrganizerWelcomeCard
+          className="mt-3"
+          firstEvent={{ id: event.id, name: event.name }}
+          pixPending={pixPending}
+        />
+      ) : null}
+      {pixPending ? <OrganizerPixBanner className="mt-3" /> : null}
 
       <header className="mt-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

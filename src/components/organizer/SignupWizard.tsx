@@ -10,23 +10,20 @@ import {
   sendInviteEmailCode,
   verifyInviteEmailCode,
 } from "@/app/convite/actions";
-import { startOrganizerLoginAction } from "@/app/organizador/verificar/actions";
 import { useHumanCheck } from "@/components/public/HumanCheck";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Field } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Notice";
 import { AREAS } from "@/lib/auth/area";
-import { PixKeyFields } from "@/components/organizer/PixKeyFields";
 import { ORGANIZER_TERMS_PATH } from "@/lib/legal/organizer-terms";
 import { inviteTokenFromHash } from "@/lib/organizer/invite-token-format";
-import { pixKeyIsDocument } from "@/lib/organizer/pix-key";
-import { parseEmail, parseOrganizerProfile, parsePassword } from "@/lib/organizer/validation";
-import { createClient } from "@/lib/supabase/client";
+import { parseEmail, parseOrganizerBasics, parsePassword } from "@/lib/organizer/validation";
 
-export const SIGNUP_STEPS = ["Convite", "Seus dados", "E-mail", "Senha", "Recebimento", "Termos", "Pronto"] as const;
+/** O PIX não entra no cadastro: o organizador cadastra depois, em "Minha conta". */
+export const SIGNUP_STEPS = ["Convite", "Seus dados", "E-mail", "Senha", "Termos", "Pronto"] as const;
 
-const STEP = { convite: 0, dados: 1, email: 2, senha: 3, recebimento: 4, termos: 5, pronto: 6 } as const;
+const STEP = { convite: 0, dados: 1, email: 2, senha: 3, termos: 4, pronto: 5 } as const;
 
 /** O banco aceita 3 envios por convite: o primeiro e mais 2 "Reenviar código". */
 const MAX_CODE_SENDS = 3;
@@ -60,11 +57,8 @@ type FormState = {
   code: string;
   password: string;
   passwordConfirm: string;
-  pixKeyType: string;
-  pixKey: string;
-  pixHolderName: string;
-  pixHolderDocument: string;
   terms: boolean;
+  remember: boolean;
 };
 
 const EMPTY_FORM: FormState = {
@@ -75,11 +69,8 @@ const EMPTY_FORM: FormState = {
   code: "",
   password: "",
   passwordConfirm: "",
-  pixKeyType: "",
-  pixKey: "",
-  pixHolderName: "",
-  pixHolderDocument: "",
   terms: false,
+  remember: true,
 };
 
 function profileFrom(form: FormState) {
@@ -87,10 +78,6 @@ function profileFrom(form: FormState) {
     fullName: form.fullName,
     publicName: form.publicName,
     phone: form.phone,
-    pixKeyType: form.pixKeyType,
-    pixKey: pixKeyIsDocument(form.pixKeyType) ? form.pixHolderDocument : form.pixKey,
-    pixHolderName: form.pixHolderName,
-    pixHolderDocument: form.pixHolderDocument,
   };
 }
 
@@ -195,6 +182,11 @@ export function SignupWizard({ terms }: { terms?: ReactNode }) {
 
   function submitProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const basics = parseOrganizerBasics(profileFrom(form));
+    if (!basics.ok) {
+      setError(basics.error);
+      return;
+    }
     const email = parseEmail(form.email);
     if (!email.ok) {
       setError(email.error);
@@ -245,16 +237,6 @@ export function SignupWizard({ terms }: { terms?: ReactNode }) {
       setError(PASSWORD_MISMATCH_MESSAGE);
       return;
     }
-    goTo(STEP.recebimento);
-  }
-
-  function submitPayout(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const profile = parseOrganizerProfile(profileFrom(form));
-    if (!profile.ok) {
-      setError(profile.error);
-      return;
-    }
     goTo(STEP.termos);
   }
 
@@ -269,15 +251,17 @@ export function SignupWizard({ terms }: { terms?: ReactNode }) {
         profile: profileFrom(form),
         password: form.password,
         termsAccepted: true,
+        rememberDevice: form.remember,
       });
       if (!result.ok) {
         setError(result.error);
         return;
       }
-      const password = form.password;
       setForm((current) => ({ ...current, password: "", passwordConfirm: "" }));
-      setNext(await signInAfterSignup(result.data.email, password));
+      setNext(result.data.next);
       goTo(STEP.pronto);
+      // Já entrou (sem segundo código): vai direto para o painel ou para o evento ligado ao convite.
+      if (result.data.next) router.replace(result.data.next);
     });
   }
 
@@ -432,30 +416,6 @@ export function SignupWizard({ terms }: { terms?: ReactNode }) {
         </form>
       ) : null}
 
-      {step === STEP.recebimento ? (
-        <form className="grid gap-4" onSubmit={submitPayout}>
-          <StepTitle>Recebimento</StepTitle>
-          <Notice live={false} tone="warning">
-            O repasse vai para esta chave. O titular precisa ser você ou a sua empresa. Confira com cuidado.
-          </Notice>
-          <PixKeyFields
-            holderDocument={form.pixHolderDocument}
-            holderName={form.pixHolderName}
-            idPrefix="pix"
-            onChange={update}
-            pixKey={form.pixKey}
-            pixKeyType={form.pixKeyType}
-          />
-          {error ? <Notice tone="danger">{error}</Notice> : null}
-          <Button fullWidth size="lg" type="submit">
-            Continuar
-          </Button>
-          <Button fullWidth onClick={() => goTo(STEP.senha)} variant="ghost">
-            Voltar
-          </Button>
-        </form>
-      ) : null}
-
       {step === STEP.termos ? (
         <form className="grid gap-4" onSubmit={submitTerms}>
           <StepTitle>Termos do organizador</StepTitle>
@@ -499,11 +459,21 @@ export function SignupWizard({ terms }: { terms?: ReactNode }) {
           >
             Li e aceito os Termos do organizador e a Política de Privacidade
           </Checkbox>
+          <Checkbox
+            checked={form.remember}
+            name="remember"
+            onChange={(event) => update("remember", event.target.checked)}
+          >
+            Lembrar este aparelho por 30 dias
+          </Checkbox>
+          <p className="text-sm text-byla-muted">
+            A chave PIX para receber os repasses você cadastra depois, em “Minha conta”.
+          </p>
           {error ? <Notice tone="danger">{error}</Notice> : null}
           <Button fullWidth loading={pending} loadingLabel="Criando sua conta…" size="lg" type="submit">
             Criar minha conta
           </Button>
-          <Button disabled={pending} fullWidth onClick={() => goTo(STEP.recebimento)} variant="ghost">
+          <Button disabled={pending} fullWidth onClick={() => goTo(STEP.senha)} variant="ghost">
             Voltar
           </Button>
         </form>
@@ -511,8 +481,11 @@ export function SignupWizard({ terms }: { terms?: ReactNode }) {
 
       {step === STEP.pronto ? (
         <div className="grid gap-4">
-          <Notice title="Sua conta está pronta. Crie seu primeiro evento." tone="success">
-            A cada acesso em um aparelho novo, enviaremos um código para o seu e-mail.
+          <Notice title="Sua conta está pronta." tone="success">
+            {next
+              ? "Abrindo o seu painel…"
+              : "Entre com o seu e-mail e a senha que você acabou de criar."}{" "}
+            Nos próximos acessos em um aparelho novo, enviaremos um código para o seu e-mail.
           </Notice>
           {next ? (
             <Button fullWidth onClick={() => router.replace(next)} size="lg">
@@ -527,19 +500,4 @@ export function SignupWizard({ terms }: { terms?: ReactNode }) {
       ) : null}
     </div>
   );
-}
-
-/** Entra logo depois do cadastro; o servidor manda o código do primeiro acesso. */
-async function signInAfterSignup(email: string, password: string): Promise<string | null> {
-  try {
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return null;
-    const started = await startOrganizerLoginAction().catch(() => null);
-    if (started?.ok) return started.data.next;
-    await supabase.auth.signOut().catch(() => undefined);
-    return null;
-  } catch {
-    return null;
-  }
 }
