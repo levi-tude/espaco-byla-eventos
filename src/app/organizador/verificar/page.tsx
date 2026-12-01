@@ -63,7 +63,9 @@ export default async function OrganizerVerifyPage(props?: {
 
           <LoginCodeForm
             actions={{
-              submit: (code, remember) => submitOrganizerLoginCodeAction(code, remember, next),
+              // Server actions precisam ir direto ao Client Component.
+              // Uma função anônima aqui quebra a página no deploy.
+              submit: submitOrganizerLoginCodeAction,
               resend: resendOrganizerLoginCodeAction,
               signOut: signOutOrganizerAction,
             }}
@@ -72,6 +74,7 @@ export default async function OrganizerVerifyPage(props?: {
             homePath={home}
             initialNotice={initialNotice}
             maskedEmail={maskEmail(user?.email)}
+            nextPath={next}
             rememberDays={DEVICE_REMEMBER_DAYS}
             resendCooldownSeconds={LOGIN_CODE_RESEND_SECONDS}
             resendInSeconds={secondsUntil(state.resendAt)}
