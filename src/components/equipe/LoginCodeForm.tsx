@@ -15,7 +15,11 @@ import { Notice } from "@/components/ui/Notice";
 import type { ActionResult } from "@/lib/action-result";
 
 export type LoginCodeActions = {
-  submit: (code: string, remember: boolean) => Promise<ActionResult<{ next: string }>>;
+  submit: (
+    code: string,
+    remember: boolean,
+    next?: string | null,
+  ) => Promise<ActionResult<{ next: string }>>;
   resend: () => Promise<ActionResult<{ verified: boolean }>>;
   signOut: () => Promise<void>;
 };
@@ -39,6 +43,8 @@ type LoginCodeFormProps = {
   homePath?: string;
   /** Aviso ao abrir a tela (ex.: falha no primeiro envio do código). */
   initialNotice?: string;
+  /** Destino seguro depois do código (ex.: evento do organizador). */
+  nextPath?: string | null;
 };
 
 function formatWait(seconds: number): string {
@@ -56,6 +62,7 @@ export function LoginCodeForm({
   actions = TEAM_ACTIONS,
   homePath = "/equipe",
   initialNotice = "",
+  nextPath = null,
 }: LoginCodeFormProps) {
   const router = useRouter();
   const [hasCode, setHasCode] = useState(initialHasCode);
@@ -83,7 +90,7 @@ export function LoginCodeForm({
     setError("");
     setInfo("");
     startSubmit(async () => {
-      const result = await actions.submit(code, remember);
+      const result = await actions.submit(code, remember, nextPath);
       if (result.ok) {
         goTo(result.data.next);
         return;
