@@ -50,6 +50,11 @@ describe("Content-Security-Policy", () => {
     expect(production.get("connect-src")).toContain(turnstile);
   });
 
+  it("libera o mapa do Google na página do evento", () => {
+    expect(production.get("frame-src")).toContain("https://www.google.com");
+    expect(production.get("frame-src")?.some((value) => value.includes("*google"))).toBe(false);
+  });
+
   it("em desenvolvimento permite eval e websocket do Next, sem forçar https", () => {
     const dev = directives(
       buildContentSecurityPolicy({
