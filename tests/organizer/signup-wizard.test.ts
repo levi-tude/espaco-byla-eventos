@@ -104,7 +104,10 @@ beforeEach(() => {
   mocks.checkInvite.mockResolvedValue({ ok: true, data: { valid: true } });
   mocks.sendInviteEmailCode.mockResolvedValue({ ok: true, data: undefined });
   mocks.verifyInviteEmailCode.mockResolvedValue({ ok: true, data: undefined });
-  mocks.completeOrganizerSignup.mockResolvedValue({ ok: true, data: { email: "fulana@exemplo.com" } });
+  mocks.completeOrganizerSignup.mockResolvedValue({
+    ok: true,
+    data: { email: "fulana@exemplo.com", next: "/organizador?bemvindo=1" },
+  });
   mocks.signInWithPassword.mockResolvedValue({ data: {}, error: null });
   mocks.startOrganizerLoginAction.mockResolvedValue({ ok: true, data: { next: "/organizador/verificar" } });
   mocks.resetPasswordWithLink.mockResolvedValue({ ok: true, data: { area: "organizador" } });
@@ -135,10 +138,6 @@ async function reachTermsStep(terms?: ReactNode) {
   await type("password", "Maracuja-azul-2026");
   await type("passwordConfirm", "Maracuja-azul-2026");
   await submit();
-  await type("pixKeyType", "cpf");
-  await type("pixHolderName", "Fulana de Tal");
-  await type("pixHolderDocument", "529.982.247-25");
-  await submit();
 }
 
 describe("SignupWizard", () => {
@@ -156,15 +155,15 @@ describe("SignupWizard", () => {
     expect(pageText()).toContain("Seus dados");
   });
 
-  it("mostra os 7 passos com barra de progresso", async () => {
-    expect(SIGNUP_STEPS).toEqual(["Convite", "Seus dados", "E-mail", "Senha", "Recebimento", "Termos", "Pronto"]);
+  it("mostra os 6 passos (sem PIX no cadastro) com barra de progresso", async () => {
+    expect(SIGNUP_STEPS).toEqual(["Convite", "Seus dados", "E-mail", "Senha", "Termos", "Pronto"]);
     openAt(`/convite#${TOKEN}`);
     await render(createElement(SignupWizard));
 
     const bar = container.querySelector('[role="progressbar"]');
-    expect(bar?.getAttribute("aria-valuemax")).toBe("7");
+    expect(bar?.getAttribute("aria-valuemax")).toBe("6");
     expect(bar?.getAttribute("aria-valuenow")).toBe("2");
-    expect(pageText()).toContain("Passo 2 de 7");
+    expect(pageText()).toContain("Passo 2 de 6");
   });
 
   it("sem token no endereço não chama o servidor e explica o que fazer", async () => {
@@ -203,7 +202,7 @@ describe("SignupWizard", () => {
     await submit();
 
     expect(mocks.sendInviteEmailCode).toHaveBeenCalledWith(TOKEN, "fulana@exemplo.com", "humano");
-    expect(pageText()).toContain("Passo 3 de 7");
+    expect(pageText()).toContain("Passo 3 de 6");
     expect(pageText()).toContain("fulana@exemplo.com");
   });
 
@@ -228,7 +227,7 @@ describe("SignupWizard", () => {
 
     expect(mocks.verifyInviteEmailCode).toHaveBeenCalledWith(TOKEN, "123456");
     expect(pageText()).toContain("Código incorreto. Confira os números e tente de novo.");
-    expect(pageText()).toContain("Passo 3 de 7");
+    expect(pageText()).toContain("Passo 3 de 6");
   });
 
   it("senha: texto do spec e conferência das duas senhas", async () => {
@@ -242,7 +241,7 @@ describe("SignupWizard", () => {
     await type("passwordConfirm", "senha-diferente!!");
     await submit();
     expect(pageText()).toContain("As senhas não são iguais.");
-    expect(pageText()).toContain("Passo 4 de 7");
+    expect(pageText()).toContain("Passo 4 de 6");
   });
 
   it.each([
@@ -257,46 +256,32 @@ describe("SignupWizard", () => {
     await type("passwordConfirm", password);
     await submit();
     expect(pageText()).toContain(message);
-    expect(pageText()).toContain("Passo 4 de 7");
+    expect(pageText()).toContain("Passo 4 de 6");
   });
 
-  it("recebimento avisa sobre o titular e confere CPF/CNPJ antes de seguir", async () => {
-    await reachCodeStep();
-    await type("code", "123456");
-    await submit();
-    await type("password", "Maracuja-azul-2026");
-    await type("passwordConfirm", "Maracuja-azul-2026");
+  it("Seus dados confere o WhatsApp antes de mandar o código", async () => {
+    openAt(`/convite#${TOKEN}`);
+    await render(createElement(SignupWizard));
+    await fillProfile();
+    await type("phone", "7190000");
     await submit();
 
-    expect(pageText()).toContain(
-      "O repasse vai para esta chave. O titular precisa ser você ou a sua empresa. Confira com cuidado.",
-    );
-    await type("pixKeyType", "cpf");
-    await type("pixHolderName", "Fulana de Tal");
-    await type("pixHolderDocument", "111.111.111-11");
-    await submit();
-    expect(pageText()).toContain("Confira o CPF ou CNPJ do titular.");
-    expect(pageText()).toContain("Passo 5 de 7");
+    expect(pageText()).toContain("Informe o WhatsApp com DDD.");
+    expect(mocks.sendInviteEmailCode).not.toHaveBeenCalled();
   });
 
-  it("recebimento mostra o celular já no formato que será guardado", async () => {
-    await reachCodeStep();
-    await type("code", "123456");
-    await submit();
-    await type("password", "Maracuja-azul-2026");
-    await type("passwordConfirm", "Maracuja-azul-2026");
-    await submit();
+  it("depois da senha vem direto os Termos: sem passo de PIX e com aviso de que o PIX fica para depois", async () => {
+    await reachTermsStep();
 
-    await type("pixKeyType", "telefone");
-    await type("pixHolderName", "Fulana de Tal");
-    await type("pixHolderDocument", "529.982.247-25");
-    await type("pixKey", "(71) 99999-9999");
-
-    expect(input("pixKey").getAttribute("placeholder")).toBe("(71) 99999-9999");
-    expect(pageText()).toContain("Vamos guardar esta chave: +5571999999999");
+    expect(pageText()).toContain("Passo 5 de 6");
+    expect(pageText()).toContain("Termos do organizador");
+    expect(pageText()).toContain("A chave PIX para receber os repasses você cadastra depois, em “Minha conta”.");
+    expect(container.querySelector('[name="pixKeyType"]')).toBeNull();
+    expect(container.querySelector('[name="pixKey"]')).toBeNull();
+    expect((input("remember") as HTMLInputElement).checked).toBe(true);
   });
 
-  it("termos: precisa marcar a caixa; ao concluir entra e vai para a tela do código", async () => {
+  it("termos: precisa marcar a caixa; ao concluir entra direto no painel, sem segundo código", async () => {
     await reachTermsStep();
     expect(pageText()).toContain("Li e aceito os Termos do organizador e a Política de Privacidade");
     expect(container.querySelector('a[href="/termos-organizador"]')).not.toBeNull();
@@ -312,22 +297,30 @@ describe("SignupWizard", () => {
         fullName: "Fulana de Tal",
         publicName: "Produções Fulana",
         phone: "71900000003",
-        pixKeyType: "cpf",
-        pixKey: "529.982.247-25",
-        pixHolderName: "Fulana de Tal",
-        pixHolderDocument: "529.982.247-25",
       },
       password: "Maracuja-azul-2026",
       termsAccepted: true,
+      rememberDevice: true,
     });
-    expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: "fulana@exemplo.com", password: "Maracuja-azul-2026" });
-    expect(mocks.startOrganizerLoginAction).toHaveBeenCalledTimes(1);
-    expect(pageText()).toContain("Passo 7 de 7");
-    expect(pageText()).toContain("Sua conta está pronta. Crie seu primeiro evento.");
-    expect(pageText()).toContain("A cada acesso em um aparelho novo, enviaremos um código para o seu e-mail.");
+    // A entrada acontece no servidor: nada de login no navegador nem segundo código.
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(mocks.startOrganizerLoginAction).not.toHaveBeenCalled();
+    expect(mocks.replace).toHaveBeenCalledWith("/organizador?bemvindo=1");
+    expect(pageText()).toContain("Passo 6 de 6");
+    expect(pageText()).toContain("Sua conta está pronta.");
+    expect(pageText()).toContain("Nos próximos acessos em um aparelho novo, enviaremos um código para o seu e-mail.");
 
     await click("Continuar");
-    expect(mocks.replace).toHaveBeenCalledWith("/organizador/verificar");
+    expect(mocks.replace).toHaveBeenLastCalledWith("/organizador?bemvindo=1");
+  });
+
+  it("termos: sem marcar \"Lembrar este aparelho\", o pedido vai com rememberDevice falso", async () => {
+    await reachTermsStep();
+    await act(async () => (input("terms") as HTMLInputElement).click());
+    await act(async () => (input("remember") as HTMLInputElement).click());
+    await submit();
+
+    expect(mocks.completeOrganizerSignup).toHaveBeenCalledWith(TOKEN, expect.objectContaining({ rememberDevice: false }));
   });
 
   it("termos: mostra o texto completo dentro da caixa com rolagem", async () => {
@@ -348,17 +341,19 @@ describe("SignupWizard", () => {
 
     expect(pageText()).toContain("Não foi possível criar a conta. Fale com a ACDH Eventos.");
     expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   it("conta criada mas a entrada automática falha: mostra o link para entrar", async () => {
-    mocks.signInWithPassword.mockResolvedValue({ data: {}, error: { message: "falhou" } });
+    mocks.completeOrganizerSignup.mockResolvedValue({ ok: true, data: { email: "fulana@exemplo.com", next: null } });
     await reachTermsStep();
     await act(async () => (input("terms") as HTMLInputElement).click());
     await submit();
 
     expect(pageText()).toContain("Sua conta está pronta.");
+    expect(pageText()).toContain("Entre com o seu e-mail e a senha que você acabou de criar.");
     expect(container.querySelector('a[href="/organizador/entrar"]')).not.toBeNull();
-    expect(mocks.startOrganizerLoginAction).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 });
 

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import {
   AccountActions,
   CreateInviteForm,
+  type HouseEventOption,
   LinkDialogProvider,
   RevokeInviteButton,
   SignupRequestActions,
@@ -210,8 +211,30 @@ function inviteSituation(invite: {
   }
 }
 
+/** Eventos da casa (sem organizador, não excluídos) que o Admin pode mandar junto com o convite. */
+async function loadHouseEvents(): Promise<HouseEventOption[]> {
+  const { data, error } = await createAdminClient()
+    .from("events")
+    .select("id, name, starts_at")
+    .is("organizer_id", null)
+    .is("deleted_at", null)
+    .order("starts_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    console.error("[organizadores] Falha ao listar eventos da casa.", error.code);
+    return [];
+  }
+  return (data ?? []).map((event) => ({
+    id: event.id,
+    label: `${event.name} · ${formatWith(fullDate, event.starts_at)}`,
+  }));
+}
+
 async function InvitesSection({ adminId }: { adminId: string }) {
-  const { data, error } = await createAdminClient().rpc("list_organizer_invites", { p_admin: adminId });
+  const [{ data, error }, houseEvents] = await Promise.all([
+    createAdminClient().rpc("list_organizer_invites", { p_admin: adminId }),
+    loadHouseEvents(),
+  ]);
   if (error) console.error("[organizadores] Falha ao listar convites.", error.code);
   const invites = (data ?? []).filter((invite) => invite.kind === "convite");
 
@@ -220,9 +243,10 @@ async function InvitesSection({ adminId }: { adminId: string }) {
       <h2 className="text-xl font-semibold" id="convites-titulo">
         Gerar convite
       </h2>
-      <CreateInviteForm />
+      <CreateInviteForm houseEvents={houseEvents} />
       <p className="text-sm text-byla-muted">
-        O convite vale por 7 dias e só pode ser usado uma vez. O link aparece só na hora em que é gerado.
+        O convite vale por 7 dias e só pode ser usado uma vez. O link aparece só na hora em que é gerado. Com um evento
+        da casa escolhido, a pessoa vira organizadora dele ao criar a conta (se o evento ainda estiver sem organizador).
       </p>
 
       <h2 className="mt-4 text-xl font-semibold">Convites gerados</h2>
@@ -242,6 +266,9 @@ async function InvitesSection({ adminId }: { adminId: string }) {
                 <div className="grid min-w-0 gap-1">
                   <p className="break-words font-semibold">{invite.label || "Convite sem apelido"}</p>
                   <p className="text-sm text-byla-muted">Gerado em {formatWith(fullDate, invite.created_at)}</p>
+                  {invite.event_name ? (
+                    <p className="break-words text-sm text-byla-muted">Evento: {invite.event_name}</p>
+                  ) : null}
                   <div>
                     <StatusBadge className="whitespace-normal" tone={situation.tone}>
                       {situation.label}
@@ -279,7 +306,9 @@ async function AccountsSection({ adminId, canDecide }: { adminId: string; canDec
     email: row.email,
     phone: row.phone,
     status: row.status,
-    pixType: PIX_TYPE_LABEL[row.pix_key_type] ?? row.pix_key_type,
+    // Conta criada sem PIX (cadastra depois em "Minha conta").
+    pixPending: !row.pix_key_type,
+    pixType: row.pix_key_type ? (PIX_TYPE_LABEL[row.pix_key_type] ?? row.pix_key_type) : "",
     pixKeyMasked: row.pix_key_masked,
     pixHolderName: row.pix_holder_name,
     pixHolderDocumentMasked: row.pix_holder_document_masked,
@@ -333,15 +362,17 @@ async function AccountsSection({ adminId, canDecide }: { adminId: string; canDec
                   <div className="min-w-0">
                     <dt className="text-sm text-byla-muted">Chave PIX</dt>
                     <dd className="break-words">
-                      {account.pixType}: {account.pixKeyMasked}
+                      {account.pixPending ? "Ainda não cadastrada" : `${account.pixType}: ${account.pixKeyMasked}`}
                     </dd>
                   </div>
-                  <div className="min-w-0">
-                    <dt className="text-sm text-byla-muted">Titular</dt>
-                    <dd className="break-words">
-                      {account.pixHolderName} · {account.pixHolderDocumentMasked}
-                    </dd>
-                  </div>
+                  {account.pixPending ? null : (
+                    <div className="min-w-0">
+                      <dt className="text-sm text-byla-muted">Titular</dt>
+                      <dd className="break-words">
+                        {account.pixHolderName} · {account.pixHolderDocumentMasked}
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-sm text-byla-muted">Eventos</dt>
                     <dd className="tabular-nums">{account.eventsCount}</dd>

@@ -3,7 +3,13 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 
-import { cancelPixChange, sendPixChangeCode, submitPixChange } from "@/app/organizador/conta/actions";
+import {
+  cancelPixChange,
+  sendPixChangeCode,
+  sendPixSetupCode,
+  submitFirstPix,
+  submitPixChange,
+} from "@/app/organizador/conta/actions";
 import { FinanceDialog } from "@/components/equipe/FinanceDialog";
 import { PixKeyFields } from "@/components/organizer/PixKeyFields";
 import { Button } from "@/components/ui/Button";
@@ -11,19 +17,41 @@ import { Field } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Notice";
 import { pixKeyIsDocument } from "@/lib/organizer/pix-key";
 
+type PixDialogMode = "troca" | "cadastro";
+
 /** Botão "Trocar chave PIX": 1) código no e-mail; 2) código + chave nova. */
 export function PixChangeButton() {
+  return <PixDialogButton label="Trocar chave PIX" mode="troca" variant="secondary" />;
+}
+
+/** Conta criada sem PIX: "Cadastrar chave PIX" (código no e-mail e gravação na hora). */
+export function PixSetupButton() {
+  return <PixDialogButton label="Cadastrar chave PIX" mode="cadastro" variant="primary" />;
+}
+
+function PixDialogButton({
+  label,
+  mode,
+  variant,
+}: {
+  label: string;
+  mode: PixDialogMode;
+  variant: "primary" | "secondary";
+}) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState("");
 
   return (
     <div className="grid gap-2">
-      <Button onClick={() => setOpen(true)} variant="secondary">
-        Trocar chave PIX
-      </Button>
+      {done && mode === "cadastro" ? null : (
+        <Button onClick={() => setOpen(true)} variant={variant}>
+          {label}
+        </Button>
+      )}
       {done ? <Notice tone="success">{done}</Notice> : null}
       {open ? (
         <PixChangeDialog
+          mode={mode}
           onClose={() => setOpen(false)}
           onDone={(message) => {
             setOpen(false);
@@ -35,8 +63,17 @@ export function PixChangeButton() {
   );
 }
 
-function PixChangeDialog({ onClose, onDone }: { onClose: () => void; onDone: (message: string) => void }) {
+function PixChangeDialog({
+  mode,
+  onClose,
+  onDone,
+}: {
+  mode: PixDialogMode;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
   const router = useRouter();
+  const setup = mode === "cadastro";
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [pixKeyType, setPixKeyType] = useState("");
@@ -50,7 +87,7 @@ function PixChangeDialog({ onClose, onDone }: { onClose: () => void; onDone: (me
     setError("");
     startTransition(async () => {
       try {
-        const result = await sendPixChangeCode();
+        const result = await (setup ? sendPixSetupCode() : sendPixChangeCode());
         if (!result.ok) {
           setError(result.error);
           return;
@@ -72,21 +109,26 @@ function PixChangeDialog({ onClose, onDone }: { onClose: () => void; onDone: (me
     setError("");
     startTransition(async () => {
       try {
-        const result = await submitPixChange({
+        const input = {
           code,
           pixKeyType,
           pixKey: pixKeyIsDocument(pixKeyType) ? holderDocument : pixKey,
           pixHolderName: holderName,
           pixHolderDocument: holderDocument,
-        });
+        };
+        const result = setup ? await submitFirstPix(input) : await submitPixChange(input);
         if (!result.ok) {
           setError(result.error);
           return;
         }
-        onDone("Troca pedida. A ACDH Eventos confere e confirma; até lá, os repasses ficam na chave atual.");
+        onDone(
+          setup
+            ? "Chave PIX cadastrada. Agora você já pode enviar eventos e abrir as vendas."
+            : "Troca pedida. A ACDH Eventos confere e confirma; até lá, os repasses ficam na chave atual.",
+        );
         router.refresh();
       } catch {
-        setError("Não foi possível pedir a troca. Tente de novo.");
+        setError(setup ? "Não foi possível cadastrar a chave PIX. Tente de novo." : "Não foi possível pedir a troca. Tente de novo.");
       }
     });
   }
@@ -97,14 +139,15 @@ function PixChangeDialog({ onClose, onDone }: { onClose: () => void; onDone: (me
       eyebrow="Recebimento"
       onClose={onClose}
       onSubmit={submit}
-      title="Trocar chave PIX"
-      titleId="trocar-pix"
+      title={setup ? "Cadastrar chave PIX" : "Trocar chave PIX"}
+      titleId={setup ? "cadastrar-pix" : "trocar-pix"}
     >
       {!sentTo ? (
         <>
           <p className="text-base">
-            Por segurança, enviamos um código para o e-mail da sua conta. Depois, a ACDH Eventos confere a chave nova
-            antes de usar nos repasses (pode levar até 1 dia).
+            {setup
+              ? "Por segurança, enviamos um código para o e-mail da sua conta. Com o código, você cadastra a chave que vai receber os repasses."
+              : "Por segurança, enviamos um código para o e-mail da sua conta. Depois, a ACDH Eventos confere a chave nova antes de usar nos repasses (pode levar até 1 dia)."}
           </p>
           {error ? <Notice tone="danger">{error}</Notice> : null}
           <div className="grid gap-2 sm:flex sm:flex-wrap sm:justify-end">
@@ -138,7 +181,7 @@ function PixChangeDialog({ onClose, onDone }: { onClose: () => void; onDone: (me
             disabled={isPending}
             holderDocument={holderDocument}
             holderName={holderName}
-            idPrefix="nova-pix"
+            idPrefix={setup ? "primeira-pix" : "nova-pix"}
             onChange={(field, value) => {
               if (field === "pixKeyType") setPixKeyType(value);
               if (field === "pixKey") setPixKey(value);
@@ -157,7 +200,7 @@ function PixChangeDialog({ onClose, onDone }: { onClose: () => void; onDone: (me
               Voltar
             </Button>
             <Button loading={isPending} loadingLabel="Enviando..." type="submit">
-              Pedir troca
+              {setup ? "Cadastrar chave" : "Pedir troca"}
             </Button>
           </div>
         </>

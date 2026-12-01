@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   notifyTeamEventSubmitted: vi.fn(),
   mediaObjectExists: vi.fn(),
   removeMediaObjects: vi.fn(),
+  pixPending: false,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -65,6 +66,16 @@ vi.mock("@/lib/organizer/notify", () => ({
   notifyTeamEventSubmitted: mocks.notifyTeamEventSubmitted,
   organizerNoticeLink: (path: string) => `https://ingressos.exemplo.com${path}`,
 }));
+vi.mock("@/lib/organizer/pix-gate", async () => {
+  const { ActionError } = await import("@/lib/action-result");
+  const { ORGANIZER_PIX_REQUIRED_MESSAGE } = await import("@/lib/organizer/errors");
+  return {
+    assertOrganizerPixConfigured: vi.fn(async () => {
+      if (mocks.pixPending) throw new ActionError(ORGANIZER_PIX_REQUIRED_MESSAGE);
+    }),
+    readOrganizerPixStatus: vi.fn(async () => (mocks.pixPending ? "pendente" : "configurado")),
+  };
+});
 vi.mock("@/lib/organizer/terms-gate", () => ({
   assertOrganizerTermsAccepted: vi.fn(async () => undefined),
   organizerNeedsTermsAcceptance: vi.fn(async () => "aceito"),
@@ -144,6 +155,7 @@ function revalidated(): string[] {
 }
 
 beforeEach(() => {
+  mocks.pixPending = false;
   vi.clearAllMocks();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
   mocks.adminQueries = [];
@@ -637,5 +649,38 @@ describe("requestEventChange", () => {
       error: "Antes da aprovação, você mesmo edita o evento no formulário e salva.",
     });
     expect(mocks.notifyTeam).not.toHaveBeenCalled();
+  });
+});
+
+describe("PIX pendente (conta criada sem PIX)", () => {
+  const PIX_MESSAGE =
+    "Cadastre sua chave PIX em “Minha conta” antes de enviar o evento para aprovação ou abrir as vendas.";
+
+  beforeEach(() => {
+    mocks.pixPending = true;
+  });
+
+  it("não envia para aprovação nem avisa a equipe", async () => {
+    expect(await submitEventForApproval(EVENT_ID)).toEqual({ ok: false, error: PIX_MESSAGE });
+    expect(adminCalls("submit_event_for_approval")).toEqual([]);
+    expect(mocks.notifyTeamEventSubmitted).not.toHaveBeenCalled();
+  });
+
+  it("não abre as vendas do evento nem de uma sessão", async () => {
+    expect(await setOrganizerEventSales(EVENT_ID, true)).toEqual({ ok: false, error: PIX_MESSAGE });
+    expect(await setOrganizerSessionSales(SESSION_ID, true)).toEqual({ ok: false, error: PIX_MESSAGE });
+    expect(adminCalls("set_event_sales_open")).toEqual([]);
+    expect(adminCalls("set_session_sales_open")).toEqual([]);
+  });
+
+  it("pausar continua liberado", async () => {
+    expect(await setOrganizerEventSales(EVENT_ID, false)).toEqual({ ok: true, data: undefined });
+    expect(await setOrganizerSessionSales(SESSION_ID, false)).toEqual({ ok: true, data: undefined });
+  });
+
+  it("o banco também recusa (ORG_ESTADO:sem_pix) com a mesma mensagem", async () => {
+    mocks.pixPending = false;
+    state.rpcResults.set_event_sales_open = { data: null, error: { message: "ORG_ESTADO:sem_pix" } };
+    expect(await setOrganizerEventSales(EVENT_ID, true)).toEqual({ ok: false, error: PIX_MESSAGE });
   });
 });

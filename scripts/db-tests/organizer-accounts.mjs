@@ -367,8 +367,10 @@ try {
   const startCode = (hash, email, code) => scalar("select public.start_invite_email_code($1, $2, $3) as v", [hash, email, code]);
   const verifyCode = (hash, code) => scalar("select public.verify_invite_email_code($1, $2) as v", [hash, code]);
   const accept = (hash, userId, { type = "cpf", key = "52998224725", doc = "52998224725" } = {}) => svc(
-    `select public.accept_organizer_invite($1, $2, 'Fulana de Tal', 'Produtora C', '71900000001', $3, $4,
-            'Fulana de Tal', $5, '2026-10-14')`, [hash, userId, type, key, doc]);
+    `select public.accept_organizer_invite(p_token_hash => $1, p_user_id => $2, p_full_name => 'Fulana de Tal',
+            p_public_name => 'Produtora C', p_phone => '71900000001', p_pix_key_type => $3, p_pix_key => $4,
+            p_pix_holder_name => 'Fulana de Tal', p_pix_holder_document => $5, p_terms_version => '2026-10-14')`,
+    [hash, userId, type, key, doc]);
 
   await rejects("4. hash fora do formato: ORG_CONVITE", () => invite("abc"), /^ORG_CONVITE/);
   await rejects("4. hash em maiúsculas: ORG_CONVITE", () => invite(newToken().toUpperCase()), /^ORG_CONVITE/);

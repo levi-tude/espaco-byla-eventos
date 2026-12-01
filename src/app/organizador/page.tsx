@@ -6,10 +6,12 @@ import {
   organizerEventStatus,
 } from "@/components/organizer/OrganizerEventCard";
 import { OrganizerNoAccess } from "@/components/organizer/OrganizerNoAccess";
+import { OrganizerPixBanner, OrganizerWelcomeCard } from "@/components/organizer/OrganizerOnboarding";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Notice } from "@/components/ui/Notice";
 import { getActor } from "@/lib/auth/actor";
+import { readOrganizerPixStatus } from "@/lib/organizer/pix-gate";
 import { organizerAreaEnabled } from "@/lib/organizer/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPages } from "@/lib/supabase/paginate";
@@ -56,13 +58,21 @@ async function soldByEvent(eventIds: string[]): Promise<Map<string, number> | nu
   return counts;
 }
 
-export default async function OrganizerEventsPage() {
+type Props = {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function OrganizerEventsPage({ searchParams }: Props = {}) {
   const actor = await getActor();
   if (actor?.kind !== "organizador") {
     return <OrganizerNoAccess areaEnabled={await organizerAreaEnabled()} />;
   }
 
+  const query = (await searchParams) ?? {};
+  // ?bemvindo=1 vem do fim do cadastro (convite).
+  const justSignedUp = query.bemvindo === "1";
   const supabase = await createServerClient();
+  const pixStatusPromise = readOrganizerPixStatus(supabase, actor.userId);
   const { data: rows, error } = await supabase
     .from("events")
     .select(
@@ -98,6 +108,10 @@ export default async function OrganizerEventsPage() {
     };
   });
 
+  const pixPending = (await pixStatusPromise) === "pendente";
+  const showWelcome = !error && (justSignedUp || events.length === 0);
+  const firstEvent = events[0] ? { id: events[0].id, name: events[0].name } : null;
+
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -111,6 +125,9 @@ export default async function OrganizerEventsPage() {
           + Criar evento
         </ButtonLink>
       </div>
+
+      {pixPending ? <OrganizerPixBanner className="mt-6" /> : null}
+      {showWelcome ? <OrganizerWelcomeCard className="mt-6" firstEvent={firstEvent} pixPending={pixPending} /> : null}
 
       <Notice className="mt-6" live={false} tone="info">
         Precisa de cortesias? Peça à equipe da ACDH Eventos pelo WhatsApp.

@@ -6,7 +6,7 @@ export type LoginCodeEmailContent = {
   text: string;
 };
 
-export type LoginCodePurpose = "equipe" | "organizador" | "cadastro" | "troca_pix";
+export type LoginCodePurpose = "equipe" | "organizador" | "cadastro" | "troca_pix" | "cadastro_pix";
 
 type PurposeCopy = {
   subject: string;
@@ -54,6 +54,15 @@ const COPY: Record<LoginCodePurpose, PurposeCopy> = {
     minutes: LOGIN_CODE_TTL_MINUTES,
     warning:
       "Se não foi você que pediu, não passe este código para ninguém: troque sua senha e avise a equipe da ACDH Eventos. A chave atual continua valendo.",
+  },
+  cadastro_pix: {
+    subject: "Código para cadastrar a chave PIX - ACDH Eventos",
+    title: "Cadastro da chave PIX",
+    usage: "Use este código para cadastrar a chave PIX que vai receber os seus repasses:",
+    textIntro: "Código para cadastrar a chave PIX dos seus repasses na ACDH Eventos:",
+    minutes: LOGIN_CODE_TTL_MINUTES,
+    warning:
+      "Se não foi você que pediu, não passe este código para ninguém: troque sua senha e avise a equipe da ACDH Eventos.",
   },
 };
 

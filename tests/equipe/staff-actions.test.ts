@@ -141,6 +141,14 @@ describe("vendas por sessão e cortesia com sessão", () => {
     });
   });
 
+  it("organizador sem PIX: a equipe vê o motivo ao reabrir a sessão", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "ORG_ESTADO:sem_pix" } });
+    expect(await setSessionSalesOpen(sessionId, true)).toEqual({
+      ok: false,
+      error: "O organizador deste evento ainda não cadastrou a chave PIX. As vendas só abrem depois disso.",
+    });
+  });
+
   it("sessão cancelada ou removida vira mensagem clara", async () => {
     mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "SESSAO_INDISPONIVEL: x" } });
     expect(await setSessionSalesOpen(sessionId, true)).toEqual({

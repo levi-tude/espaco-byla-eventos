@@ -72,19 +72,31 @@ function useActionRunner() {
   return { error, isPending, run, clearError: () => setError("") };
 }
 
-export function CreateInviteForm() {
+export type HouseEventOption = { id: string; label: string };
+
+/** `houseEvents`: eventos da casa (sem organizador) que podem ir junto com o convite. */
+export function CreateInviteForm({ houseEvents = [] }: { houseEvents?: HouseEventOption[] }) {
   const showLink = useContext(ShowLinkContext);
   const { error, isPending, run } = useActionRunner();
   const [label, setLabel] = useState("");
+  const [eventId, setEventId] = useState("");
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isPending) return;
+    const chosen = houseEvents.find((option) => option.id === eventId);
     run(
-      () => createInvite({ label }),
+      () => createInvite({ label, eventId: chosen ? chosen.id : null }),
       (data) => {
         setLabel("");
-        showLink({ ...data, title: "Convite gerado" });
+        setEventId("");
+        showLink({
+          ...data,
+          title: "Convite gerado",
+          warning: chosen
+            ? `Ao criar a conta, a pessoa vira organizadora de “${chosen.label}” e entra direto nele.`
+            : undefined,
+        });
       },
     );
   }
@@ -102,6 +114,27 @@ export function CreateInviteForm() {
         value={label}
         wrapperClassName="sm:flex-1"
       />
+      {houseEvents.length > 0 ? (
+        <div className="grid gap-1 sm:mb-7 sm:flex-1">
+          <label className="text-sm font-medium text-foreground" htmlFor="convite-evento">
+            Evento da casa (opcional)
+          </label>
+          <select
+            className="min-h-11 rounded-xl border border-byla-border bg-byla-bg px-3 text-base text-foreground"
+            disabled={isPending}
+            id="convite-evento"
+            onChange={(event) => setEventId(event.target.value)}
+            value={eventId}
+          >
+            <option value="">Nenhum (a pessoa cria os próprios eventos)</option>
+            {houseEvents.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       <Button className="sm:mb-7" loading={isPending} loadingLabel="Gerando..." type="submit">
         Gerar convite
       </Button>

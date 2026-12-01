@@ -68,33 +68,41 @@ function throwPixError(rpc: string, error: { message: string; code?: string }): 
   throw new Error(`${rpc} falhou`);
 }
 
+/** Código de 6 números no e-mail da conta (troca ou primeiro cadastro do PIX). */
+async function sendPixCodeOrThrow(emailPurpose: "troca_pix" | "cadastro_pix"): Promise<{ email: string }> {
+  const { userId } = await requireOrganizer();
+  const {
+    data: { user },
+  } = await (await createServerClient()).auth.getUser();
+  if (!user?.email || user.id !== userId) throw new ActionError(CODE_SEND_ERROR);
+
+  const code = generateLoginCode();
+  const { data: status, error } = await createAdminClient().rpc("issue_organizer_action_code", {
+    p_actor: userId,
+    p_purpose: "pix_change",
+    p_code: code,
+  });
+  if (error) throwPixError("issue_organizer_action_code", error);
+  if (status === "aguarde") throw new ActionError("Aguarde 1 minuto para pedir outro código.");
+  if (status === "limite") throw new ActionError("Limite de códigos de hoje atingido. Tente amanhã.");
+  if (status !== "ok") throw new ActionError(CODE_SEND_ERROR);
+
+  const sent = await sendLoginCodeEmail({ to: user.email, code, purpose: emailPurpose });
+  if (sent !== "sent") {
+    console.error("[troca-pix] Código não enviado por e-mail.", sent);
+    throw new ActionError(CODE_SEND_ERROR);
+  }
+  return { email: maskEmail(user.email) };
+}
+
 /** Passo 1 da troca: código de 6 números no e-mail da conta. */
 export async function sendPixChangeCode(): Promise<ActionResult<{ email: string }>> {
-  return runAction(async () => {
-    const { userId } = await requireOrganizer();
-    const {
-      data: { user },
-    } = await (await createServerClient()).auth.getUser();
-    if (!user?.email || user.id !== userId) throw new ActionError(CODE_SEND_ERROR);
+  return runAction(() => sendPixCodeOrThrow("troca_pix"), CODE_SEND_ERROR);
+}
 
-    const code = generateLoginCode();
-    const { data: status, error } = await createAdminClient().rpc("issue_organizer_action_code", {
-      p_actor: userId,
-      p_purpose: "pix_change",
-      p_code: code,
-    });
-    if (error) throwPixError("issue_organizer_action_code", error);
-    if (status === "aguarde") throw new ActionError("Aguarde 1 minuto para pedir outro código.");
-    if (status === "limite") throw new ActionError("Limite de códigos de hoje atingido. Tente amanhã.");
-    if (status !== "ok") throw new ActionError(CODE_SEND_ERROR);
-
-    const sent = await sendLoginCodeEmail({ to: user.email, code, purpose: "troca_pix" });
-    if (sent !== "sent") {
-      console.error("[troca-pix] Código não enviado por e-mail.", sent);
-      throw new ActionError(CODE_SEND_ERROR);
-    }
-    return { email: maskEmail(user.email) };
-  }, CODE_SEND_ERROR);
+/** Passo 1 do primeiro cadastro do PIX (conta criada sem PIX). */
+export async function sendPixSetupCode(): Promise<ActionResult<{ email: string }>> {
+  return runAction(() => sendPixCodeOrThrow("cadastro_pix"), CODE_SEND_ERROR);
 }
 
 export type SubmitPixChangeInput = {
@@ -154,6 +162,45 @@ export async function submitPixChange(input: SubmitPixChangeInput): Promise<Acti
     ]);
     return { confirmAfter };
   }, PIX_CHANGE_ERROR);
+}
+
+const PIX_SETUP_ERROR = "Não foi possível cadastrar a chave PIX. Tente de novo.";
+
+/**
+ * Primeiro PIX (a conta foi criada sem): código no e-mail e gravação imediata, porque não
+ * há chave anterior. Só funciona com o PIX pendente; trocar continua com submitPixChange.
+ */
+export async function submitFirstPix(input: SubmitPixChangeInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const { userId } = await requireOrganizer();
+    const raw = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+    const code = normalizeLoginCode(raw.code);
+    if (!code) throw new ActionError("Digite o código de 6 números que chegou no seu e-mail.");
+    const pix = parsePixDetails(raw);
+    if (!pix.ok) throw new ActionError(pix.error);
+
+    const { data, error } = await createAdminClient().rpc("register_first_pix_key", {
+      p_actor: userId,
+      p_code: code,
+      p_pix_key_type: pix.value.pixKeyType,
+      p_pix_key: pix.value.pixKey,
+      p_holder_name: pix.value.pixHolderName,
+      p_holder_document: pix.value.pixHolderDocument,
+    });
+    if (error) {
+      if (error.message.includes("ORG_ESTADO")) {
+        throw new ActionError("Sua chave PIX já está cadastrada. Para mudar, use “Trocar chave PIX”.");
+      }
+      throwPixError("register_first_pix_key", error);
+    }
+    const result = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+    if (result.status !== "ok") {
+      throw new ActionError(CODE_STATUS_MESSAGE[String(result.status)] ?? PIX_SETUP_ERROR);
+    }
+    revalidatePath(ACCOUNT_PATH);
+    revalidatePath("/organizador");
+    return undefined;
+  }, PIX_SETUP_ERROR);
 }
 
 export async function cancelPixChange(requestId: string): Promise<ActionResult> {

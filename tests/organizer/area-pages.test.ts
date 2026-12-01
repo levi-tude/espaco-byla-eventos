@@ -354,6 +354,51 @@ describe("Meus eventos", () => {
     expect(page).toContain("Você ainda não tem eventos.");
   });
 
+  it("PIX pendente: aviso fixo com o link para cadastrar a chave", async () => {
+    events();
+    mocks.tables.organizer_profiles = { data: { pix_key_type: null }, error: null };
+    const html = render(await MyEventsPage());
+    const page = text(html);
+    expect(page).toContain("Cadastre sua chave PIX");
+    expect(page).toContain("Sem a chave, você não consegue enviar eventos para aprovação nem abrir as vendas.");
+    expect(html).toContain('href="/organizador/conta#pix"');
+    const query = mocks.queries.find((q) => q.table === "organizer_profiles");
+    expect(query?.calls).toContainEqual(["select", ["pix_key_type"]]);
+    expect(query?.calls).toContainEqual(["eq", ["user_id", USER_ID]]);
+  });
+
+  it("PIX cadastrado e eventos na lista: sem aviso de PIX e sem boas-vindas", async () => {
+    events();
+    mocks.tables.organizer_profiles = { data: { pix_key_type: "cpf" }, error: null };
+    const page = text(render(await MyEventsPage()));
+    expect(page).not.toContain("Cadastre sua chave PIX");
+    expect(page).not.toContain("Boas-vindas");
+  });
+
+  it("primeiro acesso (?bemvindo=1): boas-vindas com os próximos passos e o evento ligado ao convite", async () => {
+    events();
+    mocks.tables.organizer_profiles = { data: { pix_key_type: null }, error: null };
+    const html = render(await MyEventsPage({ searchParams: Promise.resolve({ bemvindo: "1" }) }));
+    const page = text(html);
+    expect(page).toContain("Boas-vindas à ACDH Eventos!");
+    expect(page).toContain("1. Chave PIX.");
+    expect(page).toContain("Cadastre a chave que vai receber os repasses das suas vendas.");
+    expect(page).toContain("2. Seu evento.");
+    expect(page).toContain("Abrir meu evento");
+    expect(page).toContain("3. Vendas e portaria.");
+    expect(html).toContain(`href="/organizador/eventos/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"`);
+  });
+
+  it("conta sem eventos: boas-vindas mesmo sem o ?bemvindo, com Criar evento e PIX já pronto", async () => {
+    mocks.tables.events = { data: [], error: null };
+    mocks.tables.organizer_profiles = { data: { pix_key_type: "email" }, error: null };
+    const page = text(render(await MyEventsPage()));
+    expect(page).toContain("Boas-vindas à ACDH Eventos!");
+    expect(page).toContain("Pronto: sua chave PIX está cadastrada.");
+    expect(page).toContain("2. Seu primeiro evento.");
+    expect(page).not.toContain("Cadastre sua chave PIX");
+  });
+
   it("falha ao contar vendidos mostra só a lotação", async () => {
     events();
     mocks.adminTables.tickets = { data: null, error: { message: "boom" } };
@@ -483,6 +528,18 @@ describe("Minha conta", () => {
     expect(page).toContain("a partir de 16/10 às 15:30");
     expect(page).toContain("Cancelar troca");
     expect(page).not.toContain("Trocar chave PIX");
+  });
+
+  it("conta criada sem PIX: convida a cadastrar a chave (sem botão de troca)", async () => {
+    profile({ pix_key_type: null, pix_key: null, pix_holder_name: null, pix_holder_document: null });
+    const html = render(await AccountPage());
+    const page = text(html);
+    expect(page).toContain("Recebimento (PIX)");
+    expect(page).toContain("Falta cadastrar a sua chave PIX");
+    expect(page).toContain("Cadastrar chave PIX");
+    expect(page).not.toContain("Trocar chave PIX");
+    expect(html).toContain('id="pix"');
+    expect(page).toContain("Versão 2026-10-14");
   });
 
   it("chave PIX de e-mail também mascarada", async () => {

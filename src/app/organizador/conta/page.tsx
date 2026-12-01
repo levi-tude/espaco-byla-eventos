@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { forgetMyDeviceAction } from "@/app/organizador/conta/actions";
 import { DevicesList, type RememberedDevice } from "@/components/auth/DevicesList";
 import { OrganizerNoAccess } from "@/components/organizer/OrganizerNoAccess";
-import { CancelPixChangeButton, PixChangeButton } from "@/components/organizer/PixChangeDialog";
+import { CancelPixChangeButton, PixChangeButton, PixSetupButton } from "@/components/organizer/PixChangeDialog";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
 import { getActor } from "@/lib/auth/actor";
@@ -89,10 +89,16 @@ export default async function OrganizerAccountPage() {
         publicName: profile.public_name,
         phone: formatPhone(profile.phone),
         email: maskEmail(userResult.data.user?.email),
-        pixType: PIX_TYPE_LABELS[profile.pix_key_type] ?? "Chave PIX",
-        pixKey: maskPixKey(profile.pix_key_type, profile.pix_key),
-        pixHolderName: profile.pix_holder_name,
-        pixHolderDocument: maskTaxDocument(onlyDigits(profile.pix_holder_document)),
+        // PIX pendente: a conta foi criada sem PIX (as 4 colunas ficam nulas juntas).
+        pix:
+          profile.pix_key_type && profile.pix_key && profile.pix_holder_name && profile.pix_holder_document
+            ? {
+                type: PIX_TYPE_LABELS[profile.pix_key_type] ?? "Chave PIX",
+                key: maskPixKey(profile.pix_key_type, profile.pix_key),
+                holderName: profile.pix_holder_name,
+                holderDocument: maskTaxDocument(onlyDigits(profile.pix_holder_document)),
+              }
+            : null,
         termsVersion: profile.terms_version,
         termsAcceptedAt: dateFormatter.format(new Date(profile.terms_accepted_at)),
       }
@@ -127,12 +133,22 @@ export default async function OrganizerAccountPage() {
             </dl>
           </Card>
 
-          <Card className="mt-4">
+          <Card className="mt-4" id="pix">
             <h2 className="text-lg font-semibold text-foreground">Recebimento (PIX)</h2>
+            {!account.pix ? (
+              <div className="mt-3 grid gap-3">
+                <Notice live={false} tone="warning" title="Falta cadastrar a sua chave PIX">
+                  É para ela que vão os repasses das suas vendas. Sem a chave, você não consegue enviar eventos para
+                  aprovação nem abrir as vendas. O titular precisa ser você ou a sua empresa.
+                </Notice>
+                <PixSetupButton />
+              </div>
+            ) : (
+            <>
             <dl className="mt-3 divide-y divide-byla-border">
-              <Item label={`Chave PIX (${account.pixType})`}>{account.pixKey}</Item>
-              <Item label="Titular da chave">{account.pixHolderName}</Item>
-              <Item label="CPF/CNPJ do titular">{account.pixHolderDocument}</Item>
+              <Item label={`Chave PIX (${account.pix.type})`}>{account.pix.key}</Item>
+              <Item label="Titular da chave">{account.pix.holderName}</Item>
+              <Item label="CPF/CNPJ do titular">{account.pix.holderDocument}</Item>
             </dl>
             <div className="mt-4 grid gap-3">
               {!pixState ? (
@@ -162,6 +178,8 @@ export default async function OrganizerAccountPage() {
                 </>
               )}
             </div>
+            </>
+            )}
           </Card>
 
           <Card className="mt-4">
