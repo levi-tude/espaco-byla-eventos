@@ -4,6 +4,7 @@ import { maskEmail } from "@/lib/domain/mask";
 import { isUuid } from "@/lib/domain/ticket-types";
 import { buildWrappedEmail, type WrappedEmailContent } from "@/lib/email/wrapped-template";
 import { attachOffPlatform } from "@/lib/reports/close-dashboard";
+import { RATE_LIMITS, releaseRateLimit, tryConsumeRateLimit } from "@/lib/security/rate-limit";
 import {
   sendWrappedEmail,
   wrappedEmailConfig,
@@ -52,6 +53,9 @@ export type WrappedResendOutcome =
   | { status: "off_platform" }
   | { status: "not_ended" }
   | { status: "invalid_extras"; error: string }
+  | { status: "not_confirmed" }
+  | { status: "not_sent" }
+  | { status: "too_soon" }
   | { status: "ok"; sent: number; failed: number; extra: number };
 
 export type WrappedCronResult =
@@ -97,7 +101,27 @@ async function loadPayload(admin: AdminClient, eventId: string): Promise<Payload
     console.error("[retrospectiva] Falha ao ler o recebido fora da plataforma.", off.error.code);
     return { ok: false, status: "off_platform" };
   }
-  return { ok: true, payload: attachOffPlatform(parsed, parseOffPlatformRows(off.data)) };
+  const siteBonusTickets = await loadSiteBonusTickets(admin, eventId);
+  if (siteBonusTickets === null) return { ok: false, status: "off_platform" };
+  return {
+    ok: true,
+    payload: { ...attachOffPlatform(parsed, parseOffPlatformRows(off.data)), siteBonusTickets },
+  };
+}
+
+/** Cortesias válidas no site. Só o tipo e a situação; sem nome, e-mail ou código. */
+async function loadSiteBonusTickets(admin: AdminClient, eventId: string): Promise<number | null> {
+  const { count, error } = await admin
+    .from("tickets")
+    .select("id", { count: "exact", head: true })
+    .eq("event_id", eventId)
+    .eq("kind", "cortesia")
+    .in("status", ["pago", "check_in"]);
+  if (error) {
+    console.error("[retrospectiva] Falha ao contar bônus do site.", error.code);
+    return null;
+  }
+  return count ?? 0;
 }
 
 export async function loadWrappedStatus(admin: AdminClient, eventId: string): Promise<WrappedStatus | null> {
@@ -298,17 +322,25 @@ export async function resendEventWrapped(
   eventId: string,
   extrasInput: unknown,
   actorId: string,
+  confirmation: { confirmed: unknown; nonce: unknown },
   deps: WrappedProcessDeps = {},
 ): Promise<WrappedResendOutcome> {
   if (!isUuid(eventId) || !isUuid(actorId)) return { status: "not_found" };
+  if (confirmation.confirmed !== true || !isUuid(confirmation.nonce)) return { status: "not_confirmed" };
   const parsed = parseExtraRecipients(extrasInput);
   if (!parsed.ok) return { status: "invalid_extras", error: parsed.error };
   const config = deps.config === undefined ? wrappedEmailConfig() : deps.config;
   if (!config) return { status: "not_configured" };
+  const prior = await loadWrappedStatus(admin, eventId);
+  if (!prior) return { status: "not_found" };
+  if (!prior.adminSentAt && !prior.organizerSentAt) return { status: "not_sent" };
   const loaded = await loadPayload(admin, eventId);
   if (!loaded.ok) return { status: loaded.status };
   const payload = loaded.payload;
   if (!payload.ended) return { status: "not_ended" };
+
+  const limit = await tryConsumeRateLimit(admin, RATE_LIMITS.wrappedResendPerEvent, eventId);
+  if (limit !== "allowed") return { status: "too_soon" };
 
   const organizerEmail = deps.organizerEmail ?? defaultOrganizerEmail;
   const { recipients } = await resolveRecipients(admin, payload, config, organizerEmail);
@@ -316,10 +348,13 @@ export async function resendEventWrapped(
     parsed.emails,
     recipients.map((recipient) => recipient.to),
   );
-  if (recipients.length === 0 && extras.length === 0) return { status: "not_configured" };
+  if (recipients.length === 0 && extras.length === 0) {
+    await releaseRateLimit(admin, RATE_LIMITS.wrappedResendPerEvent, eventId);
+    return { status: "not_configured" };
+  }
 
   const send = deps.send ?? sendWrappedEmail;
-  const stamp = crypto.randomUUID();
+  const nonce = confirmation.nonce;
   let sent = 0;
   let failed = 0;
   for (const recipient of recipients) {
@@ -327,7 +362,7 @@ export async function resendEventWrapped(
       config,
       to: recipient.to,
       content: buildWrappedEmail(recipient.role, payload, config.appUrl),
-      idempotencyKey: `retrospectiva/${eventId}/reenvio/${stamp}/${recipient.role}`,
+      idempotencyKey: `retrospectiva/${eventId}/reenvio/${nonce}/${recipient.role}`,
     });
     if (result === "sent") sent += 1;
     else failed += 1;
@@ -337,11 +372,12 @@ export async function resendEventWrapped(
       config,
       to: extras[index] ?? "",
       content: buildWrappedEmail("organizador", payload, config.appUrl),
-      idempotencyKey: `retrospectiva/${eventId}/reenvio/${stamp}/extra/${index}`,
+      idempotencyKey: `retrospectiva/${eventId}/reenvio/${nonce}/extra/${index}`,
     });
     if (result === "sent") sent += 1;
     else failed += 1;
   }
+  if (sent === 0) await releaseRateLimit(admin, RATE_LIMITS.wrappedResendPerEvent, eventId);
 
   const { error: auditError } = await admin.rpc("log_audit", {
     p_actor: actorId,

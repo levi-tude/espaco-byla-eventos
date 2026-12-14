@@ -203,14 +203,28 @@ function offKind(kind: ManualKind, description: string): OffKind {
   return "meia";
 }
 
-function ticketUnits(description: string, kind: OffKind): number {
-  if (kind === "diferenca" || kind === "ajuste") return 0;
-  const typed = description.match(/\b(\d{1,2})\s+(?:inteiras?|meias?|casadinhas?|b[oô]nus|cortesias?)\b/i);
-  const leading = /^\s*(\d{1,2})\b/.exec(description.trim());
-  const raw = typed?.[1] ?? leading?.[1];
-  if (!raw) return 1;
+function boundedCount(raw: string): number {
   const count = Number(raw);
-  return count >= 1 && count <= 30 ? count : 1;
+  return count >= 1 && count <= 30 ? count : 0;
+}
+
+/** Soma todas as quantidades da descrição. "1 inteira + 1 meia" = 2. Sem número, conta 1. */
+function unitsInDescription(description: string, kind: OffKind): { tickets: number; bonus: number } {
+  if (kind === "diferenca" || kind === "ajuste") return { tickets: 0, bonus: 0 };
+  const quantity = /\b(\d{1,2})\s+(inteiras?|meias?|casadinhas?|fam[ií]lias?|b[oô]nus|cortesias?)\b/gi;
+  let tickets = 0;
+  let bonus = 0;
+  for (const match of description.matchAll(quantity)) {
+    const count = boundedCount(match[1] ?? "");
+    if (count === 0) continue;
+    const word = (match[2] ?? "").toLocaleLowerCase("pt-BR");
+    if (/^b[oô]nus|^cortesia/.test(word)) bonus += count;
+    else tickets += count;
+  }
+  if (tickets + bonus > 0) return { tickets, bonus };
+  const leading = /^\s*(\d{1,2})\b/.exec(description.trim());
+  const units = leading ? boundedCount(leading[1] ?? "") || 1 : 1;
+  return kind === "bonus" ? { tickets: 0, bonus: units } : { tickets: units, bonus: 0 };
 }
 
 function methodOf(text: string): OffPlatformMethod {
@@ -281,9 +295,9 @@ export function summarizeOffPlatform(rows: readonly OffPlatformSlice[]): OffPlat
     if (!isManualKind(row.kind)) continue;
     amountCents += Math.trunc(row.amountCents) || 0;
     const counted = offKind(row.kind, row.description);
-    const units = ticketUnits(row.description, counted);
-    if (counted === "bonus") bonus += units;
-    else tickets += units;
+    const units = unitsInDescription(row.description, counted);
+    tickets += units.tickets;
+    bonus += units.bonus;
     if (row.kind === "meia_fora" && counted === "inteira") reclassified += 1;
   }
   return { amountCents, tickets, bonus, reclassified };
@@ -291,7 +305,12 @@ export function summarizeOffPlatform(rows: readonly OffPlatformSlice[]): OffPlat
 
 export function attachOffPlatform(payload: WrappedPayload, rows: readonly OffPlatformSlice[]): WrappedPayload {
   const summary = summarizeOffPlatform(rows);
-  return { ...payload, offPlatformCents: summary.amountCents, offPlatformTickets: summary.tickets };
+  return {
+    ...payload,
+    offPlatformCents: summary.amountCents,
+    offPlatformTickets: summary.tickets,
+    offPlatformBonusTickets: summary.bonus,
+  };
 }
 
 export function channelBars(siteCents: number, offCents: number): { label: string; width: number; color: string }[] {
@@ -519,7 +538,9 @@ export function buildWrappedClose(role: string, payload: WrappedPayload): Wrappe
   const peopleLine = `${payload.present} de ${payload.ticketsValid}`;
   const site = payload.organizerCents;
   const off = payload.offPlatformCents;
-  const sold = payload.ticketsValid + payload.offPlatformTickets;
+  const sitePaid = Math.max(payload.ticketsValid - payload.siteBonusTickets, 0);
+  const sold = sitePaid + payload.offPlatformTickets;
+  const bonuses = payload.siteBonusTickets + payload.offPlatformBonusTickets;
   const refund =
     payload.refundedOrders > 0
       ? payload.refundedOrders === 1
@@ -534,6 +555,7 @@ export function buildWrappedClose(role: string, payload: WrappedPayload): Wrappe
   const bars = channelBars(site, off);
   const tail = [
     { label: "Ingressos vendidos", value: String(sold) },
+    { label: "Bônus e cortesias", value: String(bonuses) },
     { label: "Presentes", value: peopleLine },
     { label: "Comparecimento", value: `${rate}%` },
   ];

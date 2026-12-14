@@ -23,3 +23,5 @@ export const WRAPPED_RESEND_PARTIAL = "Uma parte do reenvio saiu e a outra não.
 export const WRAPPED_EXTRA_INVALID = "Tem um e-mail que não parece válido. Confira e tente de novo.";
 export const WRAPPED_EXTRA_LIMIT = "Dá para adicionar no máximo 5 e-mails extras.";
 export const WRAPPED_RESEND_CONFIRM = "Confirme o reenvio para continuar.";
+export const WRAPPED_RESEND_NOT_SENT = "A retrospectiva ainda não foi enviada. Use o envio normal.";
+export const WRAPPED_RESEND_TOO_SOON = "O reenvio já foi pedido agora. Aguarde um pouco antes de tentar de novo.";

@@ -36,10 +36,18 @@ const config: WrappedEmailConfig = {
 
 type Rpc = (args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
 
-function client(handlers: Record<string, Rpc>) {
+function client(handlers: Record<string, Rpc>, bonusCount = 0) {
   const all: Record<string, Rpc> = {
     event_wrapped_off_platform: async () => ({ data: [], error: null }),
+    consume_rate_limit: async () => ({ data: true, error: null }),
     ...handlers,
+  };
+  const filters = {
+    select: () => filters,
+    eq: () => filters,
+    in: async () => ({ count: bonusCount, error: null, data: null }),
+    delete: () => filters,
+    then: (resolve: (value: { error: null }) => void) => resolve({ error: null }),
   };
   return {
     rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
@@ -47,6 +55,7 @@ function client(handlers: Record<string, Rpc>) {
       if (!handle) return { data: null, error: { message: `rpc inesperada: ${name}`, code: "PGRST202" } };
       return handle(args);
     }),
+    from: () => filters,
   };
 }
 
@@ -217,13 +226,27 @@ describe("envio da retrospectiva", () => {
         ],
         error: null,
       }),
+      event_wrapped_status: async () => ({
+        data: {
+          event_id: eventId,
+          ended: true,
+          due: true,
+          admin_sent_at: "2026-12-02T12:00:00Z",
+          organizador_sent_at: null,
+        },
+        error: null,
+      }),
       log_audit: async () => ({ data: null, error: null }),
     });
-    const result = await resendEventWrapped(admin as never, eventId, ` ${extra}, ${extra}; ${organizerEmail} `, actorId, {
-      config,
-      send,
-      organizerEmail: lookup,
-    });
+    const nonce = "00000000-0000-4000-8000-0000000000cc";
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      ` ${extra}, ${extra}; ${organizerEmail} `,
+      actorId,
+      { confirmed: true, nonce },
+      { config, send, organizerEmail: lookup },
+    );
     expect(result).toEqual({ status: "ok", sent: 3, failed: 0, extra: 1 });
     expect(admin.rpc.mock.calls.some(([name]) => name === "claim_event_wrapped_email")).toBe(false);
     expect(admin.rpc.mock.calls.some(([name]) => name === "mark_event_wrapped_email_sent")).toBe(false);
@@ -248,7 +271,7 @@ describe("envio da retrospectiva", () => {
     expect(extraMail.idempotencyKey).not.toContain(extra);
     expect(extraMail.idempotencyKey).toMatch(/\/extra\/0$/);
     expect(contents[0].content.text).toContain("Tarifa do provedor");
-    expect(contents[0].idempotencyKey).not.toBe(`retrospectiva/${eventId}/admin`);
+    expect(contents[0].idempotencyKey).toBe(`retrospectiva/${eventId}/reenvio/${nonce}/admin`);
   });
 
   it("mais de 5 e-mails extras não envia nem audita", async () => {
@@ -258,9 +281,71 @@ describe("envio da retrospectiva", () => {
       log_audit: async () => ({ data: null, error: null }),
     });
     const many = ["a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com", "f@example.com"];
-    const result = await resendEventWrapped(admin as never, eventId, many, actorId, { config, send, organizerEmail: lookup });
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      many,
+      actorId,
+      { confirmed: true, nonce: "00000000-0000-4000-8000-0000000000cc" },
+      { config, send, organizerEmail: lookup },
+    );
     expect(result.status).toBe("invalid_extras");
     if (result.status === "invalid_extras") expect(result.error).not.toMatch(/@/);
+    expect(send).not.toHaveBeenCalled();
+    expect(admin.rpc.mock.calls.some(([name]) => name === "log_audit")).toBe(false);
+  });
+
+  it("sem confirmação no servidor o reenvio não sai", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const admin = client({});
+    const result = await resendEventWrapped(admin as never, eventId, "", actorId, {
+      confirmed: false,
+      nonce: "00000000-0000-4000-8000-0000000000cc",
+    });
+    expect(result).toEqual({ status: "not_confirmed" });
+    expect(send).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  it("não reenvia se a retrospectiva ainda não foi enviada", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const admin = client({
+      event_wrapped_status: async () => ({
+        data: { event_id: eventId, ended: true, due: true, admin_sent_at: null, organizador_sent_at: null },
+        error: null,
+      }),
+    });
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      "",
+      actorId,
+      { confirmed: true, nonce: "00000000-0000-4000-8000-0000000000cc" },
+      { config, send, organizerEmail: lookup },
+    );
+    expect(result).toEqual({ status: "not_sent" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("um segundo reenvio do mesmo evento, logo em seguida, não envia de novo", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const admin = client({
+      event_wrapped_status: async () => ({
+        data: { event_id: eventId, ended: true, due: true, admin_sent_at: "2026-12-02T12:00:00Z", organizador_sent_at: null },
+        error: null,
+      }),
+      event_wrapped_payload: async () => ({ data: payload, error: null }),
+      consume_rate_limit: async () => ({ data: false, error: null }),
+    });
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      "",
+      actorId,
+      { confirmed: true, nonce: "00000000-0000-4000-8000-0000000000cd" },
+      { config, send, organizerEmail: lookup },
+    );
+    expect(result).toEqual({ status: "too_soon" });
     expect(send).not.toHaveBeenCalled();
     expect(admin.rpc.mock.calls.some(([name]) => name === "log_audit")).toBe(false);
   });

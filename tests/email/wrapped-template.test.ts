@@ -24,6 +24,8 @@ const payload: WrappedPayload = {
   payoutDueDate: "2026-12-04",
   offPlatformCents: 0,
   offPlatformTickets: 0,
+  offPlatformBonusTickets: 0,
+  siteBonusTickets: 0,
 };
 
 describe("buildWrappedEmail", () => {
@@ -103,6 +105,8 @@ describe("buildWrappedEmail", () => {
       organizerCents: 135_000,
       offPlatformCents: 33_000,
       offPlatformTickets: 4,
+      offPlatformBonusTickets: 0,
+      siteBonusTickets: 0,
       ticketsValid: 10,
     };
     const organizer = buildWrappedEmail("organizador", withOff, appUrl);

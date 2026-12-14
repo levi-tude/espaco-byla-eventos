@@ -16,10 +16,13 @@ import {
   WRAPPED_OFF_PLATFORM,
   WRAPPED_PARTIAL,
   WRAPPED_PREVIEW_FALLBACK,
+  WRAPPED_RESEND_CONFIRM,
   WRAPPED_RESEND_FALLBACK,
+  WRAPPED_RESEND_NOT_SENT,
   WRAPPED_RESEND_OK,
   WRAPPED_RESEND_OK_EXTRAS,
   WRAPPED_RESEND_PARTIAL,
+  WRAPPED_RESEND_TOO_SOON,
   WRAPPED_SEND_FALLBACK,
   WRAPPED_SENT_BOTH,
   WRAPPED_SENT_REMAINING,
@@ -134,16 +137,28 @@ export async function sendWrappedEmail(eventId: unknown): Promise<ActionResult<W
  * Reenvia a retrospectiva já enviada. Só Admin e a conta do desenvolvedor.
  * Não entra no envio automático. E-mails extras recebem o resumo do organizador.
  */
-export async function resendWrappedEmail(eventId: unknown, extras: unknown): Promise<ActionResult<WrappedSendData>> {
+export async function resendWrappedEmail(
+  eventId: unknown,
+  extras: unknown,
+  confirmed: unknown,
+  nonce: unknown,
+): Promise<ActionResult<WrappedSendData>> {
   return runAction(async () => {
     const access = await requireFinanceAdmin({ write: false });
+    if (confirmed !== true || typeof nonce !== "string" || !isUuid(nonce)) throw new ActionError(WRAPPED_RESEND_CONFIRM);
     if (!isUuid(eventId)) throw new ActionError(WRAPPED_INVALID_EVENT);
-    const result = await resendEventWrapped(createAdminClient(), eventId, extras, access.userId);
+    const result = await resendEventWrapped(createAdminClient(), eventId, extras, access.userId, {
+      confirmed,
+      nonce,
+    });
     if (result.status === "not_configured") throw new ActionError(WRAPPED_NOT_CONFIGURED);
     if (result.status === "not_found") throw new ActionError(WRAPPED_INVALID_EVENT);
     if (result.status === "off_platform") throw new ActionError(WRAPPED_OFF_PLATFORM);
     if (result.status === "not_ended") throw new ActionError(WRAPPED_NOT_ENDED);
     if (result.status === "invalid_extras") throw new ActionError(result.error);
+    if (result.status === "not_confirmed") throw new ActionError(WRAPPED_RESEND_CONFIRM);
+    if (result.status === "not_sent") throw new ActionError(WRAPPED_RESEND_NOT_SENT);
+    if (result.status === "too_soon") throw new ActionError(WRAPPED_RESEND_TOO_SOON);
     if (result.sent === 0 && result.failed > 0) throw new ActionError(WRAPPED_FAILED);
     const message =
       result.failed > 0 ? WRAPPED_RESEND_PARTIAL : result.extra > 0 ? WRAPPED_RESEND_OK_EXTRAS : WRAPPED_RESEND_OK;

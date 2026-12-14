@@ -284,6 +284,8 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     payoutDueDate: null,
     offPlatformCents: 0,
     offPlatformTickets: 0,
+    offPlatformBonusTickets: 0,
+    siteBonusTickets: 0,
   };
 
   it("o do organizador não leva taxa", () => {
@@ -313,6 +315,8 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
       organizerCents: 135_000,
       offPlatformCents: 33_000,
       offPlatformTickets: 4,
+      offPlatformBonusTickets: 0,
+      siteBonusTickets: 0,
       ticketsValid: 10,
     });
     const text = blob(close);
@@ -332,6 +336,8 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
         organizerCents: 135_000,
         offPlatformCents: 33_000,
         offPlatformTickets: 4,
+        offPlatformBonusTickets: 0,
+        siteBonusTickets: 0,
         ticketsValid: 10,
       }),
     );
@@ -350,6 +356,66 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     expect(summary.tickets).toBe(3);
     expect(summary.bonus).toBe(1);
     expect(summary.reclassified).toBe(1);
+  });
+
+  it("soma cada quantidade da descrição e não conta bônus como vendido", () => {
+    const summary = summarizeOffPlatform([
+      {
+        kind: "meia_fora",
+        description: "Exceção: Danielle Pires — ingresso 17h pago por fora (cartão de crédito, presencial)",
+        amountCents: 4_500,
+      },
+      {
+        kind: "meia_fora",
+        description: "Exceção: Cinthia Moreira — ingresso 17h pago por fora (Pix, outra conta)",
+        amountCents: 4_500,
+      },
+      {
+        kind: "meia_fora",
+        description: "Joyce — 1 inteira + 1 meia 17h pagas por fora (Pix, outra conta)",
+        amountCents: 9_000,
+      },
+      {
+        kind: "meia_fora",
+        description: "Julia Gabrielle — 2 meias 17h pagas por fora (Pix, outra conta)",
+        amountCents: 6_000,
+      },
+      {
+        kind: "meia_fora",
+        description: "Venda na porta — 1 meia 17h paga por fora (Pix, outra conta), 17h09",
+        amountCents: 3_000,
+      },
+      {
+        kind: "meia_fora",
+        description: "Venda na porta — 1 inteira 17h paga por fora (Pix, outra conta), 16h37",
+        amountCents: 6_000,
+      },
+    ]);
+    expect(summary.amountCents).toBe(33_000);
+    expect(summary.tickets).toBe(8);
+    expect(summary.bonus).toBe(0);
+  });
+
+  it("o e-mail separa vendidos e bônus e mantém o comparecimento do site", () => {
+    const close = buildWrappedClose("organizador", {
+      ...payload,
+      organizerCents: 135_000,
+      offPlatformCents: 33_000,
+      offPlatformTickets: 8,
+      offPlatformBonusTickets: 0,
+      siteBonusTickets: 23,
+      ticketsValid: 59,
+      present: 48,
+    });
+    const text = blob(close);
+    expect(text).toContain(`"label":"Ingressos vendidos","value":"44"`);
+    expect(text).toContain(`"label":"Bônus e cortesias","value":"23"`);
+    expect(text).toContain("48 de 59");
+    expect(text).toContain("81%");
+    expect(text).toContain(formatMoney(168_000));
+    expect(text).toContain(formatMoney(135_000));
+    expect(text).toContain(formatMoney(33_000));
+    expect(text).not.toMatch(/taxa|tarifa|provedor|líquida/i);
   });
 
   it.each(["novo_papel", "secretaria", "ADMIN", " admin", ""])(

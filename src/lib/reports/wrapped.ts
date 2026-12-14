@@ -24,8 +24,11 @@ export type WrappedPayload = {
   payoutDueDate: string | null;
   /** Soma de event_manual_entries, a mesma conta do fechamento. */
   offPlatformCents: number;
-  /** Ingressos fora da plataforma, sem bônus, diferença de meia nem correção. */
+  /** Ingressos vendidos fora da plataforma. Bônus fica em offPlatformBonusTickets. */
   offPlatformTickets: number;
+  offPlatformBonusTickets: number;
+  /** Cortesias válidas no site. Não entram em ingressos vendidos. */
+  siteBonusTickets: number;
 };
 
 export type WrappedStatus = {
@@ -89,6 +92,8 @@ export function parseWrappedPayload(value: unknown): WrappedPayload | null {
     payoutDueDate: str(value.payout_due_date),
     offPlatformCents: 0,
     offPlatformTickets: 0,
+    offPlatformBonusTickets: 0,
+    siteBonusTickets: 0,
   };
 }
 

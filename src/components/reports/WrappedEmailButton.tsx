@@ -194,6 +194,7 @@ function ResendDialog({
 }) {
   const router = useRouter();
   const titleId = useId();
+  const [nonce] = useState(() => crypto.randomUUID());
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -207,7 +208,7 @@ function ResendDialog({
     setError("");
     const extras = String(data.get("extras") ?? "");
     startTransition(async () => {
-      const result = await resendWrappedEmail(eventId, extras);
+      const result = await resendWrappedEmail(eventId, extras, true, nonce);
       if (!result.ok) {
         setError(result.error);
         return;

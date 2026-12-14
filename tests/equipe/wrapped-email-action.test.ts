@@ -29,7 +29,7 @@ vi.mock("@/lib/reports/wrapped-process", () => ({
 }));
 
 import { previewWrappedEmail, resendWrappedEmail, sendWrappedEmail } from "@/app/equipe/eventos/[id]/relatorio/actions";
-import { WRAPPED_ALREADY_SENT, WRAPPED_NOT_ENDED, WRAPPED_SENT_BOTH } from "@/lib/reports/wrapped-messages";
+import { WRAPPED_ALREADY_SENT, WRAPPED_NOT_ENDED, WRAPPED_RESEND_CONFIRM, WRAPPED_SENT_BOTH } from "@/lib/reports/wrapped-messages";
 
 const eventId = "63f69529-3866-440a-b440-01bf70d92608";
 const staffUserId = "00000000-0000-4000-8000-0000000000ff";
@@ -108,20 +108,29 @@ describe("ações da retrospectiva por e-mail", () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
-  it("reenvio é só admin e admin_dev, e a ação não dispara o envio automático", async () => {
+  it("reenvio é só admin e admin_dev, e sem confirmação o servidor não chama o envio", async () => {
+    const nonce = "00000000-0000-4000-8000-0000000000cc";
     mocks.resend.mockResolvedValue({ status: "ok", sent: 2, failed: 0, extra: 1 });
     for (const role of ["admin", "admin_dev"]) {
       mocks.financeRole.mockResolvedValue({ data: role, error: null });
-      const result = await resendWrappedEmail(eventId, "copia@example.com");
+      const result = await resendWrappedEmail(eventId, "copia@example.com", true, nonce);
       expect(result.ok).toBe(true);
     }
     expect(mocks.send).not.toHaveBeenCalled();
     expect(mocks.resend).toHaveBeenCalledTimes(2);
-    expect(mocks.resend).toHaveBeenCalledWith(expect.anything(), eventId, "copia@example.com", staffUserId);
+    expect(mocks.resend).toHaveBeenCalledWith(expect.anything(), eventId, "copia@example.com", staffUserId, {
+      confirmed: true,
+      nonce,
+    });
 
     mocks.resend.mockClear();
+    mocks.financeRole.mockResolvedValue({ data: "admin", error: null });
+    expect(await resendWrappedEmail(eventId, "", false, nonce)).toEqual({ ok: false, error: WRAPPED_RESEND_CONFIRM });
+    expect(await resendWrappedEmail(eventId, "", true, "nao-e-uuid")).toEqual({ ok: false, error: WRAPPED_RESEND_CONFIRM });
+    expect(mocks.resend).not.toHaveBeenCalled();
+
     mocks.financeRole.mockResolvedValue({ data: "secretaria", error: null });
-    expect((await resendWrappedEmail(eventId, "copia@example.com")).ok).toBe(false);
+    expect((await resendWrappedEmail(eventId, "copia@example.com", true, nonce)).ok).toBe(false);
     expect(mocks.resend).not.toHaveBeenCalled();
   });
 });
