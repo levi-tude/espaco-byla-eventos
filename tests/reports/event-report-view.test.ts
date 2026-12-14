@@ -190,12 +190,11 @@ describe("visão do relatório", () => {
       "Ingressos vendidos",
       "Estornos (1 pedido)",
       "Você recebe",
-      "Taxa de serviço (paga pelo cliente)",
-      "O cliente pagou",
     ]);
     expect(view.showSplit).toBe(false);
     expect(view.payments).toBeNull();
-    expect(view.simpleNote).toMatch(/não sai da sua parte/);
+    expect(view.simpleNote).toMatch(/valor dos ingressos vendidos no site/);
+    expect(view.simpleNote).not.toMatch(/taxa/i);
     const blob = JSON.stringify(view);
     expect(blob).not.toMatch(/tarifa do provedor|taxa líquida|líquida/i);
     expect(buildEventReportCsv(view, "Cápsulas do Tempo")).not.toMatch(/tarifa|líquida|e-mail|telefone|@/i);

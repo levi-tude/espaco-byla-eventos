@@ -25,16 +25,20 @@ const payload: WrappedPayload = {
 };
 
 describe("buildWrappedEmail", () => {
-  it("o organizador vê cliente pagou, taxa e você recebe, sem tarifa do provedor", () => {
+  it("o organizador vê o que recebe e o comparecimento, sem taxa nem tarifa", () => {
     const email = buildWrappedEmail("organizador", payload, appUrl);
     expect(email.subject).toBe('Retrospectiva: Cápsulas <b>"A&B"</b>');
-    expect(email.text).toContain(`O cliente pagou: ${formatMoney(301084)}`);
-    expect(email.text).toContain(`Taxa de serviço (paga pelo cliente): ${formatMoney(18084)}`);
     expect(email.text).toContain(`Você recebe: ${formatMoney(283000)}`);
     expect(email.text).toContain("Presentes: 89 de 97");
+    expect(email.text).toContain("Comparecimento: 92%");
     expect(email.text).toContain("1 pedido estornado");
-    expect(email.text).not.toMatch(/provedor|taxa líquida|tarifa/i);
-    expect(email.html).not.toMatch(/provedor|Taxa líquida|tarifa/i);
+    expect(email.text).not.toContain(formatMoney(301084));
+    expect(email.text).not.toContain(formatMoney(18084));
+    expect(email.text).not.toContain(formatMoney(5350));
+    expect(email.text).not.toContain(formatMoney(12734));
+    expect(email.text).not.toMatch(/taxa|provedor|tarifa|líquida/i);
+    expect(email.html).not.toMatch(/taxa|provedor|tarifa|líquida/i);
+    expect(email.html).toContain("Comparecimento");
     expect(email.text).toContain(`${appUrl}/organizador/eventos/${eventId}/relatorio`);
     expect(email.html).toContain(`href="${appUrl}/organizador/eventos/${eventId}/relatorio"`);
     expect(email.text).not.toContain("/equipe/");
@@ -48,6 +52,8 @@ describe("buildWrappedEmail", () => {
     expect(email.text).toContain(`Taxa de serviço bruta: ${formatMoney(18084)}`);
     expect(email.text).toContain(`Tarifa do provedor: ${formatMoney(5350)}`);
     expect(email.text).toContain(`Taxa líquida: ${formatMoney(12734)}`);
+    expect(email.text).toContain("Comparecimento: 92%");
+    expect(email.html).toContain("linear-gradient");
     expect(email.text).toContain(`${appUrl}/equipe/eventos/${eventId}/relatorio`);
     expect(email.text).not.toContain("/organizador/");
   });
