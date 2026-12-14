@@ -13,13 +13,18 @@ import {
   WRAPPED_INVALID_EVENT,
   WRAPPED_NOT_CONFIGURED,
   WRAPPED_NOT_ENDED,
+  WRAPPED_OFF_PLATFORM,
   WRAPPED_PARTIAL,
   WRAPPED_PREVIEW_FALLBACK,
+  WRAPPED_RESEND_FALLBACK,
+  WRAPPED_RESEND_OK,
+  WRAPPED_RESEND_OK_EXTRAS,
+  WRAPPED_RESEND_PARTIAL,
   WRAPPED_SEND_FALLBACK,
   WRAPPED_SENT_BOTH,
   WRAPPED_SENT_REMAINING,
 } from "@/lib/reports/wrapped-messages";
-import { previewEventWrapped, sendEventWrapped } from "@/lib/reports/wrapped-process";
+import { previewEventWrapped, resendEventWrapped, sendEventWrapped } from "@/lib/reports/wrapped-process";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
@@ -69,7 +74,7 @@ export async function addManualEntry(input: unknown): Promise<ActionResult> {
 export type WrappedPreviewData = {
   ended: boolean;
   warning: string | null;
-  letters: { role: "admin" | "organizador"; toMasked: string; subject: string; text: string }[];
+  letters: { role: "admin" | "organizador"; toMasked: string; subject: string; text: string; html: string }[];
 };
 
 export type WrappedSendData = { sent: number; failed: number; skipped: number; message: string };
@@ -85,6 +90,7 @@ export async function previewWrappedEmail(eventId: unknown): Promise<ActionResul
     const result = await previewEventWrapped(createAdminClient(), eventId);
     if ("status" in result) {
       if (result.status === "not_configured") throw new ActionError(WRAPPED_NOT_CONFIGURED);
+      if (result.status === "off_platform") throw new ActionError(WRAPPED_OFF_PLATFORM);
       throw new ActionError(WRAPPED_INVALID_EVENT);
     }
     return {
@@ -106,6 +112,7 @@ export async function sendWrappedEmail(eventId: unknown): Promise<ActionResult<W
     const result = await sendEventWrapped(createAdminClient(), eventId, "manual");
     if (result.status === "not_configured") throw new ActionError(WRAPPED_NOT_CONFIGURED);
     if (result.status === "not_found") throw new ActionError(WRAPPED_INVALID_EVENT);
+    if (result.status === "off_platform") throw new ActionError(WRAPPED_OFF_PLATFORM);
     if (result.status === "not_ended") throw new ActionError(WRAPPED_NOT_ENDED);
     if (result.status === "already_sent") throw new ActionError(WRAPPED_ALREADY_SENT);
     if (result.status === "in_progress") throw new ActionError(WRAPPED_IN_PROGRESS);
@@ -121,4 +128,26 @@ export async function sendWrappedEmail(eventId: unknown): Promise<ActionResult<W
     revalidatePath(`/equipe/eventos/${eventId}/relatorio`);
     return { sent: result.sent, failed: result.failed, skipped: result.skipped, message };
   }, WRAPPED_SEND_FALLBACK);
+}
+
+/**
+ * Reenvia a retrospectiva já enviada. Só Admin e a conta do desenvolvedor.
+ * Não entra no envio automático. E-mails extras recebem o resumo do organizador.
+ */
+export async function resendWrappedEmail(eventId: unknown, extras: unknown): Promise<ActionResult<WrappedSendData>> {
+  return runAction(async () => {
+    const access = await requireFinanceAdmin({ write: false });
+    if (!isUuid(eventId)) throw new ActionError(WRAPPED_INVALID_EVENT);
+    const result = await resendEventWrapped(createAdminClient(), eventId, extras, access.userId);
+    if (result.status === "not_configured") throw new ActionError(WRAPPED_NOT_CONFIGURED);
+    if (result.status === "not_found") throw new ActionError(WRAPPED_INVALID_EVENT);
+    if (result.status === "off_platform") throw new ActionError(WRAPPED_OFF_PLATFORM);
+    if (result.status === "not_ended") throw new ActionError(WRAPPED_NOT_ENDED);
+    if (result.status === "invalid_extras") throw new ActionError(result.error);
+    if (result.sent === 0 && result.failed > 0) throw new ActionError(WRAPPED_FAILED);
+    const message =
+      result.failed > 0 ? WRAPPED_RESEND_PARTIAL : result.extra > 0 ? WRAPPED_RESEND_OK_EXTRAS : WRAPPED_RESEND_OK;
+    revalidatePath(`/equipe/eventos/${eventId}/relatorio`);
+    return { sent: result.sent, failed: result.failed, skipped: 0, message };
+  }, WRAPPED_RESEND_FALLBACK);
 }

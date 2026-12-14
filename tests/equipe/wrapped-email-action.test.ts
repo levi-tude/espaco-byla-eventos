@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   financeRole: vi.fn(),
   preview: vi.fn(),
   send: vi.fn(),
+  resend: vi.fn(),
   revalidatePath: vi.fn(),
 }));
 
@@ -24,9 +25,10 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/reports/wrapped-process", () => ({
   previewEventWrapped: mocks.preview,
   sendEventWrapped: mocks.send,
+  resendEventWrapped: mocks.resend,
 }));
 
-import { previewWrappedEmail, sendWrappedEmail } from "@/app/equipe/eventos/[id]/relatorio/actions";
+import { previewWrappedEmail, resendWrappedEmail, sendWrappedEmail } from "@/app/equipe/eventos/[id]/relatorio/actions";
 import { WRAPPED_ALREADY_SENT, WRAPPED_NOT_ENDED, WRAPPED_SENT_BOTH } from "@/lib/reports/wrapped-messages";
 
 const eventId = "63f69529-3866-440a-b440-01bf70d92608";
@@ -104,5 +106,22 @@ describe("ações da retrospectiva por e-mail", () => {
   it("id inválido não chega no processo", async () => {
     expect((await sendWrappedEmail("nao-e-uuid")).ok).toBe(false);
     expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("reenvio é só admin e admin_dev, e a ação não dispara o envio automático", async () => {
+    mocks.resend.mockResolvedValue({ status: "ok", sent: 2, failed: 0, extra: 1 });
+    for (const role of ["admin", "admin_dev"]) {
+      mocks.financeRole.mockResolvedValue({ data: role, error: null });
+      const result = await resendWrappedEmail(eventId, "copia@example.com");
+      expect(result.ok).toBe(true);
+    }
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.resend).toHaveBeenCalledTimes(2);
+    expect(mocks.resend).toHaveBeenCalledWith(expect.anything(), eventId, "copia@example.com", staffUserId);
+
+    mocks.resend.mockClear();
+    mocks.financeRole.mockResolvedValue({ data: "secretaria", error: null });
+    expect((await resendWrappedEmail(eventId, "copia@example.com")).ok).toBe(false);
+    expect(mocks.resend).not.toHaveBeenCalled();
   });
 });

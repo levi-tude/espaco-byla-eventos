@@ -1862,6 +1862,10 @@ export type Database = {
         Args: { p_event_id: string; p_recipient_role: string };
         Returns: boolean;
       };
+      event_wrapped_off_platform: {
+        Args: { p_event_id: string };
+        Returns: Json;
+      };
     };
     Enums: {
       order_status:

@@ -5,9 +5,9 @@
 
 import { BUCKET_COLOR, type ReportBucket } from "@/lib/domain/event-report";
 import { formatMoney } from "@/lib/domain/service-fee";
-import type { ManualKind, ManualRowView } from "@/lib/reports/manual-entries";
+import { isManualKind, type ManualKind, type ManualRowView } from "@/lib/reports/manual-entries";
 import type { ReportView } from "@/lib/reports/model";
-import type { WrappedPayload, WrappedRole } from "@/lib/reports/wrapped";
+import { showsFullCloseMoney, type WrappedPayload } from "@/lib/reports/wrapped";
 
 export type CloseAudience = "admin" | "organizer" | "staff";
 
@@ -254,26 +254,74 @@ export function checkInPercent(present: number, valid: number): number {
   return Math.round((Math.min(present, valid) / valid) * 100);
 }
 
+export type OffPlatformSlice = {
+  kind: string;
+  description: string;
+  amountCents: number;
+};
+
+export type OffPlatformSummary = {
+  amountCents: number;
+  tickets: number;
+  bonus: number;
+  reclassified: number;
+};
+
+/**
+ * Mesma conta do fechamento: soma os valores e conta ingressos fora da plataforma
+ * (descrição e tipo). Correção e diferença de meia não viram ingresso.
+ * Não devolve descrição, conta nem observação.
+ */
+export function summarizeOffPlatform(rows: readonly OffPlatformSlice[]): OffPlatformSummary {
+  let amountCents = 0;
+  let tickets = 0;
+  let bonus = 0;
+  let reclassified = 0;
+  for (const row of rows) {
+    if (!isManualKind(row.kind)) continue;
+    amountCents += Math.trunc(row.amountCents) || 0;
+    const counted = offKind(row.kind, row.description);
+    const units = ticketUnits(row.description, counted);
+    if (counted === "bonus") bonus += units;
+    else tickets += units;
+    if (row.kind === "meia_fora" && counted === "inteira") reclassified += 1;
+  }
+  return { amountCents, tickets, bonus, reclassified };
+}
+
+export function attachOffPlatform(payload: WrappedPayload, rows: readonly OffPlatformSlice[]): WrappedPayload {
+  const summary = summarizeOffPlatform(rows);
+  return { ...payload, offPlatformCents: summary.amountCents, offPlatformTickets: summary.tickets };
+}
+
+export function channelBars(siteCents: number, offCents: number): { label: string; width: number; color: string }[] {
+  const site = Math.max(siteCents, 0);
+  const off = Math.max(offCents, 0);
+  const total = site + off;
+  if (total <= 0) return [];
+  const siteWidth = Math.round((site / total) * 100);
+  return [
+    { label: "No site", width: siteWidth, color: "#4080FC" },
+    { label: "Fora da plataforma", width: 100 - siteWidth, color: "#FFBD38" },
+  ];
+}
+
 export function buildCloseModel(view: ReportView): CloseModel {
   const audience: CloseAudience = view.money === "full" ? "admin" : view.money === "simple" ? "organizer" : "staff";
   const showMoney = audience !== "staff";
   const rows = scopedRows(view);
   const showOffPlatform = showMoney && view.manual !== null;
   const siteCents = showMoney ? view.ticketRevenueCents : null;
-  let offCents = 0;
-  let offTickets = 0;
-  let offBonus = 0;
-  let reclassified = 0;
+  const summary = showOffPlatform ? summarizeOffPlatform(rows) : { amountCents: 0, tickets: 0, bonus: 0, reclassified: 0 };
+  const offCents = summary.amountCents;
+  const offTickets = summary.tickets;
+  const offBonus = summary.bonus;
+  const reclassified = summary.reclassified;
   const payments: ClosePayment[] = [];
 
   if (showOffPlatform) {
     for (const row of rows) {
-      offCents += row.amountCents;
       const kind = offKind(row.kind, row.description);
-      const units = ticketUnits(row.description, kind);
-      if (kind === "bonus") offBonus += units;
-      else offTickets += units;
-      if (row.kind === "meia_fora" && kind === "inteira") reclassified += 1;
       const method = methodOf(`${row.description} ${row.note ?? ""} ${row.account ?? ""}`);
       payments.push({
         firstName: firstNameOnly(row.description),
@@ -454,55 +502,70 @@ export type WrappedClose = {
   title: string;
   intro: string;
   lines: { label: string; value: string }[];
+  /** Barras do site e de fora, no mesmo recorte do fechamento. Largura de 0 a 100. */
+  bars: { label: string; width: number; color: string }[];
   checkInPercent: number;
   note: string;
   buttonLabel: string;
 };
 
-/** Resumo do e-mail. O organizador não recebe taxa, tarifa nem o total que inclui a taxa. */
-export function buildWrappedClose(role: WrappedRole, payload: WrappedPayload): WrappedClose {
+/**
+ * Resumo do e-mail. Só admin e admin_dev veem taxa, tarifa e líquido.
+ * Qualquer outro papel fica no recorte do organizador.
+ * O total dos ingressos junta o site e o que entrou fora da plataforma.
+ */
+export function buildWrappedClose(role: string, payload: WrappedPayload): WrappedClose {
   const rate = checkInPercent(payload.present, payload.ticketsValid);
   const peopleLine = `${payload.present} de ${payload.ticketsValid}`;
+  const site = payload.organizerCents;
+  const off = payload.offPlatformCents;
+  const sold = payload.ticketsValid + payload.offPlatformTickets;
   const refund =
     payload.refundedOrders > 0
       ? payload.refundedOrders === 1
         ? "1 pedido estornado"
         : `${payload.refundedOrders} pedidos estornados`
       : null;
-  if (role === "organizador") {
-    const lines = [
-      { label: "Você recebe", value: formatMoney(payload.organizerCents) },
-      { label: "Ingressos válidos", value: String(payload.ticketsValid) },
-      { label: "Presentes", value: peopleLine },
-      { label: "Comparecimento", value: `${rate}%` },
-    ];
-    if (refund) lines.push({ label: "Estornos", value: refund });
-    return {
-      title: `Retrospectiva: ${payload.eventName}`,
-      intro: `O evento chegou ao fim. Este é o resumo dos ingressos, com os mesmos números do fechamento.`,
-      lines,
-      checkInPercent: rate,
-      note: "O fechamento completo está no site e só abre com o seu login. O repasse é por PIX em até 5 dias úteis depois do evento. O que entrou fora do site também está lá.",
-      buttonLabel: "Ver a retrospectiva",
-    };
-  }
-  const lines = [
-    { label: "O cliente pagou", value: formatMoney(payload.clientPaidCents) },
-    { label: "Organizador", value: formatMoney(payload.organizerCents) },
-    { label: "Taxa de serviço bruta", value: formatMoney(payload.serviceFeeCents) },
-    { label: "Tarifa do provedor", value: formatMoney(payload.providerFeeCents) },
-    { label: "Taxa líquida", value: formatMoney(payload.netFeeCents) },
-    { label: "Ingressos válidos", value: String(payload.ticketsValid) },
+  const split = [
+    { label: "Total dos ingressos", value: signedMoney(site + off) },
+    { label: "Receita no site", value: signedMoney(site) },
+    { label: "Receita fora da plataforma", value: signedMoney(off) },
+  ];
+  const bars = channelBars(site, off);
+  const tail = [
+    { label: "Ingressos vendidos", value: String(sold) },
     { label: "Presentes", value: peopleLine },
     { label: "Comparecimento", value: `${rate}%` },
   ];
+  if (showsFullCloseMoney(role)) {
+    const lines = [
+      ...split,
+      { label: "O cliente pagou", value: formatMoney(payload.clientPaidCents) },
+      { label: "Taxa de serviço bruta", value: formatMoney(payload.serviceFeeCents) },
+      { label: "Tarifa do provedor", value: formatMoney(payload.providerFeeCents) },
+      { label: "Taxa líquida", value: formatMoney(payload.netFeeCents) },
+      ...tail,
+    ];
+    if (refund) lines.push({ label: "Estornos", value: refund });
+    return {
+      title: `Retrospectiva completa: ${payload.eventName}`,
+      intro: `O evento chegou ao fim. O total dos ingressos junta o site e o que entrou fora da plataforma. A taxa e a tarifa do provedor ficam à parte.`,
+      lines,
+      bars,
+      checkInPercent: rate,
+      note: "A retrospectiva completa está no painel e só abre com o seu login. O que entrou fora do site não entra na taxa nem na tarifa.",
+      buttonLabel: "Abrir a retrospectiva no painel",
+    };
+  }
+  const lines = [...split, ...tail];
   if (refund) lines.push({ label: "Estornos", value: refund });
   return {
-    title: `Retrospectiva completa: ${payload.eventName}`,
-    intro: `O evento chegou ao fim. Este é o resumo completo, com a tarifa do provedor, nos mesmos números do fechamento.`,
+    title: `Retrospectiva: ${payload.eventName}`,
+    intro: `O evento chegou ao fim. O total dos ingressos junta o que entrou no site e o que entrou fora da plataforma.`,
     lines,
+    bars,
     checkInPercent: rate,
-    note: "A retrospectiva completa está no painel e só abre com o seu login. O que entrou fora do site está no fechamento.",
-    buttonLabel: "Abrir a retrospectiva no painel",
+    note: "O repasse por PIX, em até 5 dias úteis, cobre só o que passou pelo site. O fechamento abre com o seu login.",
+    buttonLabel: "Ver a retrospectiva",
   };
 }

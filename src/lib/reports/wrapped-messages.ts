@@ -14,3 +14,12 @@ export const WRAPPED_FAILED = "O e-mail não saiu. Tente de novo em alguns minut
 
 export const WRAPPED_SENT_BOTH = "Enviamos a retrospectiva para você e para o organizador.";
 export const WRAPPED_SENT_REMAINING = "Enviamos a retrospectiva para o destinatário que ainda faltava.";
+export const WRAPPED_OFF_PLATFORM = "Não foi possível ler o que entrou fora da plataforma. Nada foi enviado.";
+export const WRAPPED_RESEND_FALLBACK = "Não foi possível reenviar a retrospectiva.";
+export const WRAPPED_RESEND_OK = "Reenviamos a retrospectiva.";
+export const WRAPPED_RESEND_OK_EXTRAS =
+  "Reenviamos a retrospectiva. Os e-mails extras receberam o resumo do organizador, sem taxa e sem tarifa.";
+export const WRAPPED_RESEND_PARTIAL = "Uma parte do reenvio saiu e a outra não. Você pode tentar de novo.";
+export const WRAPPED_EXTRA_INVALID = "Tem um e-mail que não parece válido. Confira e tente de novo.";
+export const WRAPPED_EXTRA_LIMIT = "Dá para adicionar no máximo 5 e-mails extras.";
+export const WRAPPED_RESEND_CONFIRM = "Confirme o reenvio para continuar.";

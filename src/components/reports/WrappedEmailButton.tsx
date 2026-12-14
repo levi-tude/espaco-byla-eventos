@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState, useTransition } from "react";
 
-import { previewWrappedEmail, sendWrappedEmail } from "@/app/equipe/eventos/[id]/relatorio/actions";
+import { previewWrappedEmail, resendWrappedEmail, sendWrappedEmail } from "@/app/equipe/eventos/[id]/relatorio/actions";
 import { FinanceDialog } from "@/components/equipe/FinanceDialog";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
+import { WRAPPED_RESEND_CONFIRM } from "@/lib/reports/wrapped-messages";
 
 type Status = {
   ended: boolean;
@@ -14,12 +15,29 @@ type Status = {
   organizerSentAt: string | null;
 };
 
-type Letter = { role: "admin" | "organizador"; toMasked: string; subject: string; text: string };
+type Letter = { role: "admin" | "organizador"; toMasked: string; subject: string; text: string; html: string };
 
 const ROLE_LABEL = { admin: "Admin (você)", organizador: "Organizador" } as const;
 
+export function WrappedLetterPreview({ letter }: { letter: Letter }) {
+  return (
+    <section className="rounded-xl border border-byla-border p-3">
+      <h3 className="text-sm font-semibold">{ROLE_LABEL[letter.role]}</h3>
+      <p className="mt-1 text-sm text-byla-muted">Para {letter.toMasked}</p>
+      <p className="mt-2 text-sm font-medium">{letter.subject}</p>
+      <iframe
+        className="mt-3 h-80 w-full rounded-lg border border-byla-border bg-white"
+        sandbox=""
+        srcDoc={letter.html}
+        title={`Pré-visualização para ${ROLE_LABEL[letter.role]}`}
+      />
+    </section>
+  );
+}
+
 export function WrappedEmailButton({ eventId, status }: { eventId: string; status: Status }) {
   const [open, setOpen] = useState(false);
+  const [resendOpen, setResendOpen] = useState(false);
   const [done, setDone] = useState("");
 
   const sentAll = Boolean(status.adminSentAt && status.organizerSentAt);
@@ -27,10 +45,15 @@ export function WrappedEmailButton({ eventId, status }: { eventId: string; statu
 
   return (
     <div className="no-print grid gap-2">
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button onClick={() => setOpen(true)} variant="secondary">
           {sentAll ? "Ver envio da retrospectiva" : "Enviar retrospectiva por e-mail"}
         </Button>
+        {sentSome ? (
+          <Button onClick={() => setResendOpen(true)} variant="secondary">
+            Reenviar retrospectiva
+          </Button>
+        ) : null}
       </div>
       {done ? <Notice tone="success">{done}</Notice> : null}
       {sentSome && !done ? (
@@ -47,6 +70,16 @@ export function WrappedEmailButton({ eventId, status }: { eventId: string; statu
           onClose={() => setOpen(false)}
           onDone={(message) => {
             setOpen(false);
+            setDone(message);
+          }}
+        />
+      ) : null}
+      {resendOpen ? (
+        <ResendDialog
+          eventId={eventId}
+          onClose={() => setResendOpen(false)}
+          onDone={(message) => {
+            setResendOpen(false);
             setDone(message);
           }}
         />
@@ -123,12 +156,7 @@ function WrappedDialog({
       {letters ? (
         <div className="grid gap-4">
           {letters.map((letter) => (
-            <section className="rounded-xl border border-byla-border p-3" key={letter.role}>
-              <h3 className="text-sm font-semibold">{ROLE_LABEL[letter.role]}</h3>
-              <p className="mt-1 text-sm text-byla-muted">Para {letter.toMasked}</p>
-              <p className="mt-2 text-sm font-medium">{letter.subject}</p>
-              <pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-foreground">{letter.text}</pre>
-            </section>
+            <WrappedLetterPreview key={letter.role} letter={letter} />
           ))}
         </div>
       ) : (
@@ -138,7 +166,7 @@ function WrappedDialog({
           type="button"
           variant="secondary"
         >
-          {isPending ? "Montando o texto…" : "Ver o texto do e-mail"}
+          {isPending ? "Montando o e-mail…" : "Ver o e-mail"}
         </Button>
       )}
       <div className="flex flex-wrap justify-end gap-2">
@@ -150,6 +178,79 @@ function WrappedDialog({
             {isPending ? "Enviando…" : "Enviar agora"}
           </Button>
         ) : null}
+      </div>
+    </FinanceDialog>
+  );
+}
+
+function ResendDialog({
+  eventId,
+  onClose,
+  onDone,
+}: {
+  eventId: string;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const router = useRouter();
+  const titleId = useId();
+  const [error, setError] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    if (data.get("confirm") !== "on") {
+      setError(WRAPPED_RESEND_CONFIRM);
+      return;
+    }
+    setError("");
+    const extras = String(data.get("extras") ?? "");
+    startTransition(async () => {
+      const result = await resendWrappedEmail(eventId, extras);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onDone(result.data.message);
+      router.refresh();
+    });
+  }
+
+  return (
+    <FinanceDialog
+      busy={isPending}
+      eyebrow="Reenvio"
+      onClose={onClose}
+      onSubmit={onSubmit}
+      title="Reenviar a retrospectiva"
+      titleId={titleId}
+    >
+      <p className="text-sm text-byla-muted">
+        Isso envia de novo para você e para o organizador. Não é automático. Quem você adicionar abaixo recebe só o
+        resumo do organizador, sem taxa e sem tarifa.
+      </p>
+      <label className="grid gap-1 text-sm font-medium" htmlFor={`${titleId}-extras`}>
+        E-mails extras (opcional)
+        <textarea
+          className="min-h-20 rounded-xl border border-byla-border bg-transparent px-3 py-2 font-normal"
+          id={`${titleId}-extras`}
+          name="extras"
+          placeholder="Um e-mail por linha, até 5"
+        />
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input className="mt-1" name="confirm" type="checkbox" />
+        Confirmo o reenvio deste e-mail.
+      </label>
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button disabled={isPending} onClick={onClose} type="button" variant="secondary">
+          Fechar
+        </Button>
+        <Button disabled={isPending} type="submit">
+          {isPending ? "Reenviando…" : "Reenviar agora"}
+        </Button>
       </div>
     </FinanceDialog>
   );

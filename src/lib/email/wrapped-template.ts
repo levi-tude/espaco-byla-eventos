@@ -1,5 +1,5 @@
 import { buildWrappedClose } from "@/lib/reports/close-dashboard";
-import { wrappedReportPath, type WrappedPayload, type WrappedRole } from "@/lib/reports/wrapped";
+import { wrappedReportPath, type WrappedPayload } from "@/lib/reports/wrapped";
 
 export type WrappedEmailContent = {
   subject: string;
@@ -20,14 +20,27 @@ function oneLine(value: string): string {
   return value.replace(/[\r\n]+/g, " ").trim();
 }
 
-function reportUrl(appUrl: string, role: WrappedRole, eventId: string): string {
+function reportUrl(appUrl: string, role: string, eventId: string): string {
   return `${appUrl.replace(/\/$/, "")}${wrappedReportPath(role, eventId)}`;
+}
+
+function channelBar(bars: { width: number; color: string }[]): string {
+  const visible = bars.filter((bar) => bar.width > 0);
+  if (visible.length === 0) return "";
+  const cells = visible
+    .map(
+      (bar) =>
+        `<td width="${bar.width}%" style="height:12px;background:${bar.color};font-size:0;line-height:0;">&nbsp;</td>`,
+    )
+    .join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 6px 12px;border-radius:999px;overflow:hidden;"><tr>${cells}</tr></table>`;
 }
 
 function layout(input: {
   title: string;
   intro: string;
   lines: { label: string; value: string }[];
+  bars: { label: string; width: number; color: string }[];
   checkInPercent: number;
   note: string;
   buttonLabel: string;
@@ -74,6 +87,7 @@ function layout(input: {
               <td style="padding:28px 18px 8px;">
                 <h1 style="margin:0 0 12px;padding:0 6px;font-size:22px;line-height:28px;color:#111111;">${escapeHtml(input.title)}</h1>
                 <p style="margin:0 0 12px;padding:0 6px;font-size:15px;line-height:22px;color:#333333;">${escapeHtml(input.intro)}</p>
+                ${channelBar(input.bars)}
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${cards}
                 </table>
                 <div style="margin:12px 6px 0;">
@@ -103,11 +117,7 @@ function layout(input: {
 </html>`;
 }
 
-export function buildWrappedEmail(
-  role: WrappedRole,
-  payload: WrappedPayload,
-  appUrl: string,
-): WrappedEmailContent {
+export function buildWrappedEmail(role: string, payload: WrappedPayload, appUrl: string): WrappedEmailContent {
   const link = reportUrl(appUrl, role, payload.eventId);
   const close = buildWrappedClose(role, { ...payload, eventName: oneLine(payload.eventName) });
   const footer = "ACDH Eventos";
@@ -130,6 +140,7 @@ export function buildWrappedEmail(
       title: close.title,
       intro: close.intro,
       lines: close.lines,
+      bars: close.bars,
       checkInPercent: close.checkInPercent,
       note: close.note,
       buttonLabel: close.buttonLabel,

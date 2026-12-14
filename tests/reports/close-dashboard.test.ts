@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { formatMoney } from "@/lib/domain/service-fee";
-import { buildCloseModel, buildWrappedClose, firstNameOnly } from "@/lib/reports/close-dashboard";
+import { buildCloseModel, buildWrappedClose, firstNameOnly, summarizeOffPlatform } from "@/lib/reports/close-dashboard";
 import type { ManualEntries } from "@/lib/reports/manual-entries";
 import { buildReportView, type AdminFinance, type EventReport, type OrganizerFinance, type ReportSession } from "@/lib/reports/model";
 
@@ -165,6 +165,8 @@ describe("fechamento por papel", () => {
     const model = buildCloseModel(viewFor("full"));
     const text = blob(model);
     expect(model.audience).toBe("admin");
+    expect(model.kpis.find((item) => item.id === "fora")?.value).toBe(formatMoney(7_500));
+    expect(model.kpis.find((item) => item.id === "vendidos")?.value).toBe("72");
     expect(model.kpis.map((item) => item.label)).toEqual(
       expect.arrayContaining(["Total dos ingressos", "Receita no site", "Taxa de serviço", "Tarifa do provedor", "Taxa líquida"]),
     );
@@ -280,6 +282,8 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     present: 8,
     refundedOrders: 0,
     payoutDueDate: null,
+    offPlatformCents: 0,
+    offPlatformTickets: 0,
   };
 
   it("o do organizador não leva taxa", () => {
@@ -298,6 +302,70 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     expect(text).toContain(formatMoney(PROVIDER));
     expect(text).toContain(formatMoney(NET));
   });
+
+  it("admin_dev vê o mesmo resumo completo do admin", () => {
+    expect(buildWrappedClose("admin_dev", payload)).toEqual(buildWrappedClose("admin", payload));
+  });
+
+  it("o total do organizador junta site e fora, sem taxa nem tarifa", () => {
+    const close = buildWrappedClose("organizador", {
+      ...payload,
+      organizerCents: 135_000,
+      offPlatformCents: 33_000,
+      offPlatformTickets: 4,
+      ticketsValid: 10,
+    });
+    const text = blob(close);
+    expect(text).toContain(formatMoney(168_000));
+    expect(text).toContain(formatMoney(135_000));
+    expect(text).toContain(formatMoney(33_000));
+    expect(text).toContain("Ingressos vendidos");
+    expect(text).toContain("14");
+    expect(text).not.toContain(formatMoney(FEE));
+    expect(text).not.toContain(formatMoney(PROVIDER));
+    expect(text).not.toContain(formatMoney(NET));
+    expect(text).not.toContain(formatMoney(CLIENT_PAID));
+    expect(text).not.toMatch(/taxa|tarifa|provedor|líquida|mercado pago/i);
+    expect(close).toEqual(
+      buildWrappedClose("novo_papel", {
+        ...payload,
+        organizerCents: 135_000,
+        offPlatformCents: 33_000,
+        offPlatformTickets: 4,
+        ticketsValid: 10,
+      }),
+    );
+  });
+
+  it("conta fora da plataforma igual ao fechamento: inteira, meia, e ignora correção e bônus", () => {
+    const summary = summarizeOffPlatform([
+      { kind: "meia_fora", description: "2 inteiras na porta", amountCents: 20_000 },
+      { kind: "inteira_fora", description: "inteira", amountCents: 13_000 },
+      { kind: "diferenca_meia", description: "diferença de meia", amountCents: 3_000 },
+      { kind: "correcao", description: "ajuste", amountCents: -3_000 },
+      { kind: "meia_fora", description: "bônus na porta", amountCents: 0 },
+      { kind: "outro", description: "não entra", amountCents: 9_999 },
+    ]);
+    expect(summary.amountCents).toBe(33_000);
+    expect(summary.tickets).toBe(3);
+    expect(summary.bonus).toBe(1);
+    expect(summary.reclassified).toBe(1);
+  });
+
+  it.each(["novo_papel", "secretaria", "ADMIN", " admin", ""])(
+    "papel sem modo completo (%j) fica no recorte do organizador",
+    (role) => {
+      const close = buildWrappedClose(role, payload);
+      const text = blob(close);
+      expect(close).toEqual(buildWrappedClose("organizador", payload));
+      expect(text).toContain(formatMoney(RECEIVE));
+      expect(text).not.toContain(formatMoney(FEE));
+      expect(text).not.toContain(formatMoney(PROVIDER));
+      expect(text).not.toContain(formatMoney(NET));
+      expect(text).not.toContain(formatMoney(CLIENT_PAID));
+      expect(text).not.toMatch(/taxa|tarifa|provedor|líquida|mercado pago/i);
+    },
+  );
 });
 
 describe("migração da inteira fora", () => {

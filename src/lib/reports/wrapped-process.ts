@@ -3,13 +3,16 @@ import "server-only";
 import { maskEmail } from "@/lib/domain/mask";
 import { isUuid } from "@/lib/domain/ticket-types";
 import { buildWrappedEmail, type WrappedEmailContent } from "@/lib/email/wrapped-template";
+import { attachOffPlatform } from "@/lib/reports/close-dashboard";
 import {
   sendWrappedEmail,
   wrappedEmailConfig,
   type WrappedEmailConfig,
 } from "@/lib/email/send-wrapped";
+import { extrasBeyond, parseExtraRecipients } from "@/lib/reports/wrapped-recipients";
 import {
   parseDueWrappedList,
+  parseOffPlatformRows,
   parseWrappedPayload,
   parseWrappedStatus,
   type WrappedPayload,
@@ -25,6 +28,7 @@ export type WrappedPreviewLetter = {
   toMasked: string;
   subject: string;
   text: string;
+  html: string;
 };
 
 export type WrappedPreview = {
@@ -36,10 +40,19 @@ export type WrappedPreview = {
 export type WrappedSendOutcome =
   | { status: "not_configured" }
   | { status: "not_found" }
+  | { status: "off_platform" }
   | { status: "not_ended" }
   | { status: "already_sent" }
   | { status: "in_progress" }
   | { status: "ok"; sent: number; failed: number; skipped: number };
+
+export type WrappedResendOutcome =
+  | { status: "not_configured" }
+  | { status: "not_found" }
+  | { status: "off_platform" }
+  | { status: "not_ended" }
+  | { status: "invalid_extras"; error: string }
+  | { status: "ok"; sent: number; failed: number; extra: number };
 
 export type WrappedCronResult =
   | { status: "not_configured" }
@@ -68,13 +81,23 @@ async function defaultOrganizerEmail(admin: AdminClient, userId: string): Promis
   }
 }
 
-async function loadPayload(admin: AdminClient, eventId: string): Promise<WrappedPayload | null> {
+type PayloadLoad = { ok: true; payload: WrappedPayload } | { ok: false; status: "not_found" | "off_platform" };
+
+async function loadPayload(admin: AdminClient, eventId: string): Promise<PayloadLoad> {
   const { data, error } = await admin.rpc("event_wrapped_payload", { p_event_id: eventId });
   if (error) {
     console.error("[retrospectiva] Falha ao ler os números do evento.", error.code);
-    return null;
+    return { ok: false, status: "not_found" };
   }
-  return parseWrappedPayload(data);
+  const parsed = parseWrappedPayload(data);
+  if (!parsed) return { ok: false, status: "not_found" };
+
+  const off = await admin.rpc("event_wrapped_off_platform", { p_event_id: eventId });
+  if (off.error) {
+    console.error("[retrospectiva] Falha ao ler o recebido fora da plataforma.", off.error.code);
+    return { ok: false, status: "off_platform" };
+  }
+  return { ok: true, payload: attachOffPlatform(parsed, parseOffPlatformRows(off.data)) };
 }
 
 export async function loadWrappedStatus(admin: AdminClient, eventId: string): Promise<WrappedStatus | null> {
@@ -115,12 +138,13 @@ export async function previewEventWrapped(
   admin: AdminClient,
   eventId: string,
   deps: WrappedProcessDeps = {},
-): Promise<WrappedPreview | { status: "not_configured" | "not_found" }> {
+): Promise<WrappedPreview | { status: "not_configured" | "not_found" | "off_platform" }> {
   if (!isUuid(eventId)) return { status: "not_found" };
   const config = deps.config === undefined ? wrappedEmailConfig() : deps.config;
   if (!config) return { status: "not_configured" };
-  const payload = await loadPayload(admin, eventId);
-  if (!payload) return { status: "not_found" };
+  const loaded = await loadPayload(admin, eventId);
+  if (!loaded.ok) return { status: loaded.status };
+  const payload = loaded.payload;
   const organizerEmail = deps.organizerEmail ?? defaultOrganizerEmail;
   const { recipients, warning } = await resolveRecipients(admin, payload, config, organizerEmail);
   const letters = recipients.map((recipient) => {
@@ -130,6 +154,7 @@ export async function previewEventWrapped(
       toMasked: maskEmail(recipient.to),
       subject: content.subject,
       text: content.text,
+      html: content.html,
     };
   });
   return { payload, letters, warning };
@@ -195,8 +220,9 @@ export async function sendEventWrapped(
   if (!isUuid(eventId)) return { status: "not_found" };
   const config = deps.config === undefined ? wrappedEmailConfig() : deps.config;
   if (!config) return { status: "not_configured" };
-  const payload = await loadPayload(admin, eventId);
-  if (!payload) return { status: "not_found" };
+  const loaded = await loadPayload(admin, eventId);
+  if (!loaded.ok) return { status: loaded.status };
+  const payload = loaded.payload;
   if (mode === "cron" && !payload.due) return { status: "not_ended" };
   if (mode === "manual" && !payload.ended) return { status: "not_ended" };
 
@@ -250,9 +276,81 @@ export async function runEventWrappedEmails(
       skipped += result.skipped;
     } else if (result.status === "already_sent" || result.status === "in_progress") {
       skipped += 1;
-    } else if (result.status === "not_configured" || result.status === "not_found" || result.status === "not_ended") {
+    } else if (
+      result.status === "not_configured" ||
+      result.status === "not_found" ||
+      result.status === "not_ended" ||
+      result.status === "off_platform"
+    ) {
       failed += 1;
     }
   }
   return { status: "ok", events: events.length, sent, failed, skipped };
+}
+
+/**
+ * Reenvio manual. Não mexe no envio automático: não apaga o registro e o cron
+ * continua pulando o que já foi enviado. Extras recebem só o resumo do organizador.
+ * A auditoria guarda a quantidade de extras, nunca os endereços.
+ */
+export async function resendEventWrapped(
+  admin: AdminClient,
+  eventId: string,
+  extrasInput: unknown,
+  actorId: string,
+  deps: WrappedProcessDeps = {},
+): Promise<WrappedResendOutcome> {
+  if (!isUuid(eventId) || !isUuid(actorId)) return { status: "not_found" };
+  const parsed = parseExtraRecipients(extrasInput);
+  if (!parsed.ok) return { status: "invalid_extras", error: parsed.error };
+  const config = deps.config === undefined ? wrappedEmailConfig() : deps.config;
+  if (!config) return { status: "not_configured" };
+  const loaded = await loadPayload(admin, eventId);
+  if (!loaded.ok) return { status: loaded.status };
+  const payload = loaded.payload;
+  if (!payload.ended) return { status: "not_ended" };
+
+  const organizerEmail = deps.organizerEmail ?? defaultOrganizerEmail;
+  const { recipients } = await resolveRecipients(admin, payload, config, organizerEmail);
+  const extras = extrasBeyond(
+    parsed.emails,
+    recipients.map((recipient) => recipient.to),
+  );
+  if (recipients.length === 0 && extras.length === 0) return { status: "not_configured" };
+
+  const send = deps.send ?? sendWrappedEmail;
+  const stamp = crypto.randomUUID();
+  let sent = 0;
+  let failed = 0;
+  for (const recipient of recipients) {
+    const result = await send({
+      config,
+      to: recipient.to,
+      content: buildWrappedEmail(recipient.role, payload, config.appUrl),
+      idempotencyKey: `retrospectiva/${eventId}/reenvio/${stamp}/${recipient.role}`,
+    });
+    if (result === "sent") sent += 1;
+    else failed += 1;
+  }
+  for (let index = 0; index < extras.length; index += 1) {
+    const result = await send({
+      config,
+      to: extras[index] ?? "",
+      content: buildWrappedEmail("organizador", payload, config.appUrl),
+      idempotencyKey: `retrospectiva/${eventId}/reenvio/${stamp}/extra/${index}`,
+    });
+    if (result === "sent") sent += 1;
+    else failed += 1;
+  }
+
+  const { error: auditError } = await admin.rpc("log_audit", {
+    p_actor: actorId,
+    p_action: "retrospectiva_reenviada",
+    p_event_id: eventId,
+    p_order_id: null,
+    p_organizer_id: payload.organizerId,
+    p_details: { extra_count: extras.length },
+  });
+  if (auditError) console.error("[retrospectiva] Falha ao registrar o reenvio.", auditError.code);
+  return { status: "ok", sent, failed, extra: extras.length };
 }
