@@ -10,6 +10,7 @@ const METHODS: { id: OffPlatformMethod | "todas"; label: string }[] = [
   { id: "todas", label: "Todas" },
   { id: "maquininha", label: "Maquininha" },
   { id: "pix", label: "Pix em outra conta" },
+  { id: "cartao", label: "Cartão presencial" },
   { id: "outro", label: "Outro" },
 ];
 

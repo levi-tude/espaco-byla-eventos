@@ -5,9 +5,10 @@
 
 import { BUCKET_COLOR, type ReportBucket } from "@/lib/domain/event-report";
 import { formatMoney } from "@/lib/domain/service-fee";
-import type { ManualKind, ManualRowView } from "@/lib/reports/manual-entries";
+import { realBonusTickets, retrospectiveSections, type FigureSection } from "@/lib/reports/close-figures";
+import { isManualKind, type ManualKind, type ManualRowView } from "@/lib/reports/manual-entries";
 import type { ReportView } from "@/lib/reports/model";
-import type { WrappedPayload, WrappedRole } from "@/lib/reports/wrapped";
+import { showsFullCloseMoney, type WrappedPayload } from "@/lib/reports/wrapped";
 
 export type CloseAudience = "admin" | "organizer" | "staff";
 
@@ -35,7 +36,7 @@ export type CloseGauge = {
   cancelled: boolean;
 };
 
-export type OffPlatformMethod = "maquininha" | "pix" | "outro";
+export type OffPlatformMethod = "maquininha" | "pix" | "cartao" | "outro";
 
 export type ClosePayment = {
   firstName: string;
@@ -73,6 +74,7 @@ export type CloseModel = {
 const METHOD_LABEL: Record<OffPlatformMethod, string> = {
   maquininha: "Maquininha",
   pix: "Pix em outra conta",
+  cartao: "Cartão presencial",
   outro: "Outro",
 };
 
@@ -203,21 +205,48 @@ function offKind(kind: ManualKind, description: string): OffKind {
   return "meia";
 }
 
-function ticketUnits(description: string, kind: OffKind): number {
-  if (kind === "diferenca" || kind === "ajuste") return 0;
-  const typed = description.match(/\b(\d{1,2})\s+(?:inteiras?|meias?|casadinhas?|b[oô]nus|cortesias?)\b/i);
-  const leading = /^\s*(\d{1,2})\b/.exec(description.trim());
-  const raw = typed?.[1] ?? leading?.[1];
-  if (!raw) return 1;
+function boundedCount(raw: string): number {
   const count = Number(raw);
-  return count >= 1 && count <= 30 ? count : 1;
+  return count >= 1 && count <= 30 ? count : 0;
+}
+
+/** Soma todas as quantidades da descrição. "1 inteira + 1 meia" = 2. Sem número, conta 1. */
+function unitsInDescription(description: string, kind: OffKind): { tickets: number; bonus: number } {
+  if (kind === "diferenca" || kind === "ajuste") return { tickets: 0, bonus: 0 };
+  const quantity = /\b(\d{1,2})\s+(inteiras?|meias?|casadinhas?|fam[ií]lias?|b[oô]nus|cortesias?)\b/gi;
+  let tickets = 0;
+  let bonus = 0;
+  for (const match of description.matchAll(quantity)) {
+    const count = boundedCount(match[1] ?? "");
+    if (count === 0) continue;
+    const word = (match[2] ?? "").toLocaleLowerCase("pt-BR");
+    if (/^b[oô]nus|^cortesia/.test(word)) bonus += count;
+    else tickets += count;
+  }
+  if (tickets + bonus > 0) return { tickets, bonus };
+  const leading = /^\s*(\d{1,2})\b/.exec(description.trim());
+  const units = leading ? boundedCount(leading[1] ?? "") || 1 : 1;
+  return kind === "bonus" ? { tickets: 0, bonus: units } : { tickets: units, bonus: 0 };
+}
+
+export type OffPaymentMethod = "pix" | "cartao" | "maquininha" | "outro";
+
+/**
+ * Forma de pagamento fora do site. A coluna payment_method manda.
+ * Sem ela, a descrição é a reserva explícita: "pix", "cartão"/"crédito"/"débito", maquininha.
+ */
+export function offPaymentMethod(input: { paymentMethod?: string | null; description: string }): OffPaymentMethod {
+  const chosen = input.paymentMethod?.toLowerCase();
+  if (chosen === "pix" || chosen === "cartao" || chosen === "maquininha" || chosen === "outro") return chosen;
+  const text = input.description.toLocaleLowerCase("pt-BR");
+  if (/maquininha|m[aá]quina|\bstone\b|\bcielo\b|pagseguro|\bton\b|\bpoint\b/.test(text)) return "maquininha";
+  if (/\bpix\b/.test(text)) return "pix";
+  if (/cart[aã]o|cr[eé]dito|d[eé]bito/.test(text)) return "cartao";
+  return "outro";
 }
 
 function methodOf(text: string): OffPlatformMethod {
-  const normalized = text.toLocaleLowerCase("pt-BR");
-  if (/maquininha|m[aá]quina|\bstone\b|\bcielo\b|pagseguro|\bton\b|point/.test(normalized)) return "maquininha";
-  if (/\bpix\b/.test(normalized)) return "pix";
-  return "outro";
+  return offPaymentMethod({ description: text });
 }
 
 function signedMoney(cents: number): string {
@@ -254,26 +283,115 @@ export function checkInPercent(present: number, valid: number): number {
   return Math.round((Math.min(present, valid) / valid) * 100);
 }
 
+export type OffPlatformSlice = {
+  kind: string;
+  description: string;
+  amountCents: number;
+  /** Coluna quantity, quando a migração já preencheu. Senão a descrição. */
+  quantity?: number | null;
+  /** Coluna payment_method. Senão a descrição. */
+  paymentMethod?: string | null;
+};
+
+export type OffPlatformSummary = {
+  amountCents: number;
+  tickets: number;
+  bonus: number;
+  reclassified: number;
+  methods: { label: string; count: number; cents: number }[];
+};
+
+/**
+ * Mesma conta do fechamento: soma os valores e conta ingressos fora da plataforma
+ * (descrição e tipo). Correção e diferença de meia não viram ingresso.
+ * Não devolve descrição, conta nem observação.
+ */
+const OFF_METHOD_LABEL: Record<OffPaymentMethod, string> = {
+  pix: "Pix",
+  cartao: "Cartão presencial",
+  maquininha: "Maquininha",
+  outro: "Outro",
+};
+
+function rowUnits(row: OffPlatformSlice, kind: OffKind): { tickets: number; bonus: number } {
+  if (kind === "diferenca" || kind === "ajuste") return { tickets: 0, bonus: 0 };
+  if (typeof row.quantity === "number" && Number.isInteger(row.quantity) && row.quantity >= 1 && row.quantity <= 30) {
+    return { tickets: row.quantity, bonus: 0 };
+  }
+  return unitsInDescription(row.description, kind);
+}
+
+export function summarizeOffPlatform(rows: readonly OffPlatformSlice[]): OffPlatformSummary {
+  let amountCents = 0;
+  let tickets = 0;
+  let bonus = 0;
+  let reclassified = 0;
+  const methods = new Map<OffPaymentMethod, { count: number; cents: number }>();
+  for (const row of rows) {
+    if (!isManualKind(row.kind)) continue;
+    const cents = Math.trunc(row.amountCents) || 0;
+    amountCents += cents;
+    const counted = offKind(row.kind, row.description);
+    const units = rowUnits(row, counted);
+    tickets += units.tickets;
+    bonus += units.bonus;
+    if (units.tickets > 0) {
+      const method = offPaymentMethod(row);
+      const current = methods.get(method) ?? { count: 0, cents: 0 };
+      methods.set(method, { count: current.count + units.tickets, cents: current.cents + cents });
+    }
+    if (row.kind === "meia_fora" && counted === "inteira") reclassified += 1;
+  }
+  return {
+    amountCents,
+    tickets,
+    bonus,
+    reclassified,
+    methods: [...methods.entries()].map(([method, value]) => ({ label: OFF_METHOD_LABEL[method], ...value })),
+  };
+}
+
+export function attachOffPlatform(payload: WrappedPayload, rows: readonly OffPlatformSlice[]): WrappedPayload {
+  const summary = summarizeOffPlatform(rows);
+  return {
+    ...payload,
+    offPlatformCents: summary.amountCents,
+    offPlatformTickets: summary.tickets,
+    offPlatformBonusTickets: summary.bonus,
+    offMethods: summary.methods,
+  };
+}
+
+export function channelBars(siteCents: number, offCents: number): { label: string; width: number; color: string }[] {
+  const site = Math.max(siteCents, 0);
+  const off = Math.max(offCents, 0);
+  const total = site + off;
+  if (total <= 0) return [];
+  const siteWidth = Math.round((site / total) * 100);
+  return [
+    { label: "No site", width: siteWidth, color: "#4080FC" },
+    { label: "Fora da plataforma", width: 100 - siteWidth, color: "#FFBD38" },
+  ];
+}
+
 export function buildCloseModel(view: ReportView): CloseModel {
   const audience: CloseAudience = view.money === "full" ? "admin" : view.money === "simple" ? "organizer" : "staff";
   const showMoney = audience !== "staff";
   const rows = scopedRows(view);
   const showOffPlatform = showMoney && view.manual !== null;
   const siteCents = showMoney ? view.ticketRevenueCents : null;
-  let offCents = 0;
-  let offTickets = 0;
-  let offBonus = 0;
-  let reclassified = 0;
+  const summary = showOffPlatform
+    ? summarizeOffPlatform(rows)
+    : { amountCents: 0, tickets: 0, bonus: 0, reclassified: 0, methods: [] };
+  const offCents = summary.amountCents;
+  const offTickets = summary.tickets;
+  const offBonus = summary.bonus;
+  const reclassified = summary.reclassified;
   const payments: ClosePayment[] = [];
 
   if (showOffPlatform) {
     for (const row of rows) {
-      offCents += row.amountCents;
       const kind = offKind(row.kind, row.description);
-      const units = ticketUnits(row.description, kind);
-      if (kind === "bonus") offBonus += units;
-      else offTickets += units;
-      if (row.kind === "meia_fora" && kind === "inteira") reclassified += 1;
       const method = methodOf(`${row.description} ${row.note ?? ""} ${row.account ?? ""}`);
       payments.push({
         firstName: firstNameOnly(row.description),
@@ -287,8 +405,6 @@ export function buildCloseModel(view: ReportView): CloseModel {
 
   const siteSold = (["inteira", "meia", "casadinha", "familia"] as const).reduce((total, key) => total + people(view, key), 0);
   const siteBonus = people(view, "bonus");
-  const sold = showOffPlatform ? siteSold + offTickets : siteSold;
-  const bonus = showOffPlatform ? siteBonus + offBonus : siteBonus;
   const occupied = view.sessions.reduce((total, session) => total + session.occupied, 0);
   const capacity = view.sessions.reduce((total, session) => total + session.capacity, 0);
   const occupancy = capacity > 0 ? Math.round((occupied / capacity) * 100) : 0;
@@ -318,8 +434,17 @@ export function buildCloseModel(view: ReportView): CloseModel {
     }
   }
   kpis.push(
-    kpi("vendidos", "Ingressos vendidos", String(sold), showOffPlatform ? "No site e fora, sem bônus." : "No site, sem bônus.", "default"),
-    kpi("bonus", "Bônus e cortesias", String(bonus), "Ocupam lugar e não geram pagamento.", "accent"),
+    kpi("vendidos", "Ingressos no site", String(siteSold), "Pagos no site, sem bônus.", "default"),
+    ...(showOffPlatform
+      ? [kpi("fora_qtd", "Pagos fora do site", String(offTickets), "O ingresso também saiu no site, de graça. Não entra de novo nos bônus.", "default")]
+      : []),
+    kpi(
+      "bonus",
+      "Bônus e cortesias",
+      String(realBonusTickets(siteBonus, showOffPlatform ? offTickets : 0, offBonus)),
+      "Gratuitos que não foram pagos fora do site.",
+      "accent",
+    ),
     kpi("presentes", "Presentes", `${view.doorPresent} de ${view.doorExpected}`, scopeHint, "default"),
     kpi("comparecimento", "Comparecimento", `${view.doorPercent}%`, "Dos ingressos válidos que já entraram.", "good"),
   );
@@ -453,56 +578,62 @@ export function buildCloseModel(view: ReportView): CloseModel {
 export type WrappedClose = {
   title: string;
   intro: string;
+  sections: FigureSection[];
   lines: { label: string; value: string }[];
+  /** Barras do site e de fora, no mesmo recorte do fechamento. Largura de 0 a 100. */
+  bars: { label: string; width: number; color: string }[];
   checkInPercent: number;
   note: string;
   buttonLabel: string;
 };
 
-/** Resumo do e-mail. O organizador não recebe taxa, tarifa nem o total que inclui a taxa. */
-export function buildWrappedClose(role: WrappedRole, payload: WrappedPayload): WrappedClose {
+/**
+ * Resumo do e-mail. Só admin e admin_dev veem taxa, tarifa e líquido.
+ * Qualquer outro papel fica no recorte do organizador.
+ * Bônus não inclui quem já foi contado em pagos fora do site.
+ */
+export function buildWrappedClose(role: string, payload: WrappedPayload): WrappedClose {
   const rate = checkInPercent(payload.present, payload.ticketsValid);
-  const peopleLine = `${payload.present} de ${payload.ticketsValid}`;
+  const fullMoney = showsFullCloseMoney(role);
   const refund =
     payload.refundedOrders > 0
       ? payload.refundedOrders === 1
         ? "1 pedido estornado"
         : `${payload.refundedOrders} pedidos estornados`
       : null;
-  if (role === "organizador") {
-    const lines = [
-      { label: "Você recebe", value: formatMoney(payload.organizerCents) },
-      { label: "Ingressos válidos", value: String(payload.ticketsValid) },
-      { label: "Presentes", value: peopleLine },
-      { label: "Comparecimento", value: `${rate}%` },
-    ];
-    if (refund) lines.push({ label: "Estornos", value: refund });
-    return {
-      title: `Retrospectiva: ${payload.eventName}`,
-      intro: `O evento chegou ao fim. Este é o resumo dos ingressos, com os mesmos números do fechamento.`,
-      lines,
-      checkInPercent: rate,
-      note: "O fechamento completo está no site e só abre com o seu login. O repasse é por PIX em até 5 dias úteis depois do evento. O que entrou fora do site também está lá.",
-      buttonLabel: "Ver a retrospectiva",
-    };
-  }
-  const lines = [
-    { label: "O cliente pagou", value: formatMoney(payload.clientPaidCents) },
-    { label: "Organizador", value: formatMoney(payload.organizerCents) },
-    { label: "Taxa de serviço bruta", value: formatMoney(payload.serviceFeeCents) },
-    { label: "Tarifa do provedor", value: formatMoney(payload.providerFeeCents) },
-    { label: "Taxa líquida", value: formatMoney(payload.netFeeCents) },
-    { label: "Ingressos válidos", value: String(payload.ticketsValid) },
-    { label: "Presentes", value: peopleLine },
-    { label: "Comparecimento", value: `${rate}%` },
-  ];
-  if (refund) lines.push({ label: "Estornos", value: refund });
-  return {
-    title: `Retrospectiva completa: ${payload.eventName}`,
-    intro: `O evento chegou ao fim. Este é o resumo completo, com a tarifa do provedor, nos mesmos números do fechamento.`,
-    lines,
+  const sections = retrospectiveSections({
+    sitePaidTickets: Math.max(payload.ticketsValid - payload.siteBonusTickets, 0),
+    sitePaidCents: payload.organizerCents,
+    siteTypes: payload.siteTypes,
+    siteMethods: payload.siteMethods,
+    offTickets: payload.offPlatformTickets,
+    offCents: payload.offPlatformCents,
+    offMethods: payload.offMethods,
+    siteCortesiaTickets: payload.siteBonusTickets,
+    offBonusTickets: payload.offPlatformBonusTickets,
+    ticketsIssued: payload.ticketsValid,
+    present: payload.present,
     checkInPercent: rate,
-    note: "A retrospectiva completa está no painel e só abre com o seu login. O que entrou fora do site está no fechamento.",
-    buttonLabel: "Abrir a retrospectiva no painel",
+    refundLabel: refund,
+    fullMoney,
+    clientPaidCents: payload.clientPaidCents,
+    serviceFeeCents: payload.serviceFeeCents,
+    providerFeeCents: payload.providerFeeCents,
+    netFeeCents: payload.netFeeCents,
+  });
+  const lines = sections.flatMap((section) => section.lines.map((line) => ({ label: `${section.title} — ${line.label}`, value: line.value })));
+  return {
+    title: fullMoney ? `Retrospectiva completa: ${payload.eventName}` : `Retrospectiva: ${payload.eventName}`,
+    intro: fullMoney
+      ? "O evento chegou ao fim. Abaixo, o site, o que foi pago fora, os bônus e o financeiro da plataforma."
+      : "O evento chegou ao fim. Abaixo, o que foi pago no site, o que foi pago fora e os bônus.",
+    sections,
+    lines,
+    bars: channelBars(payload.organizerCents, payload.offPlatformCents),
+    checkInPercent: rate,
+    note: fullMoney
+      ? "A retrospectiva completa está no painel e só abre com o seu login. O que entrou fora do site não entra na taxa nem na tarifa."
+      : "O repasse por PIX, em até 5 dias úteis, cobre só o que passou pelo site. O fechamento abre com o seu login.",
+    buttonLabel: fullMoney ? "Abrir a retrospectiva no painel" : "Ver a retrospectiva",
   };
 }

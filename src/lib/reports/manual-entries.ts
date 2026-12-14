@@ -34,6 +34,8 @@ export type ManualEntry = {
   /** Só Admin. `null` para o dono do evento. */
   account: string | null;
   note: string | null;
+  quantity: number | null;
+  paymentMethod: string | null;
 };
 
 export type ManualEntries = {
@@ -79,6 +81,8 @@ export function parseManualEntries(data: unknown): ManualEntries | null {
         amountCents: int(row.amount_cents),
         account: full ? str(row.destination_account) : null,
         note: str(row.note),
+        quantity: int(row.quantity) >= 1 && int(row.quantity) <= 30 ? int(row.quantity) : null,
+        paymentMethod: str(row.payment_method),
       },
     ];
   });
@@ -101,6 +105,8 @@ export type ManualRowView = {
   amountCents: number;
   account: string | null;
   note: string | null;
+  quantity: number | null;
+  paymentMethod: string | null;
 };
 
 export type ManualView = {
@@ -138,6 +144,8 @@ export function buildManualView(input: {
     amountCents: entry.amountCents,
     account: showAccount ? entry.account : null,
     note: entry.note,
+    quantity: entry.quantity,
+    paymentMethod: entry.paymentMethod,
   }));
   const totalCents = rows.reduce((total, row) => total + row.amountCents, 0);
   return {

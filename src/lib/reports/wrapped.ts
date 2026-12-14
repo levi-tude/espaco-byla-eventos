@@ -22,6 +22,16 @@ export type WrappedPayload = {
   present: number;
   refundedOrders: number;
   payoutDueDate: string | null;
+  /** Soma de event_manual_entries, a mesma conta do fechamento. */
+  offPlatformCents: number;
+  /** Ingressos vendidos fora da plataforma. Bônus fica em offPlatformBonusTickets. */
+  offPlatformTickets: number;
+  offPlatformBonusTickets: number;
+  /** Cortesias válidas no site. Incluem quem pagou fora. O bônus de verdade desconta esses. */
+  siteBonusTickets: number;
+  siteTypes: { label: string; count: number }[];
+  siteMethods: { label: string; count: number; cents: number }[];
+  offMethods: { label: string; count: number; cents: number }[];
 };
 
 export type WrappedStatus = {
@@ -32,8 +42,17 @@ export type WrappedStatus = {
   organizerSentAt: string | null;
 };
 
-export function wrappedReportPath(role: WrappedRole, eventId: string): string {
-  const area = role === "admin" ? "equipe" : "organizador";
+/**
+ * Decide se o e-mail da retrospectiva, e o link dele, mostra o dinheiro completo.
+ * Só admin e admin_dev. Qualquer outro papel, inclusive um papel novo, fica
+ * no recorte do organizador.
+ */
+export function showsFullCloseMoney(role: string): boolean {
+  return role === "admin" || role === "admin_dev";
+}
+
+export function wrappedReportPath(role: string, eventId: string): string {
+  const area = showsFullCloseMoney(role) ? "equipe" : "organizador";
   return `/${area}/eventos/${eventId}/relatorio`;
 }
 
@@ -74,7 +93,35 @@ export function parseWrappedPayload(value: unknown): WrappedPayload | null {
     present: int(value.present),
     refundedOrders: int(value.refunded_orders),
     payoutDueDate: str(value.payout_due_date),
+    offPlatformCents: 0,
+    offPlatformTickets: 0,
+    offPlatformBonusTickets: 0,
+    siteBonusTickets: 0,
+    siteTypes: [],
+    siteMethods: [],
+    offMethods: [],
   };
+}
+
+/** Linhas fora da plataforma para a mesma conta do fechamento. Sem conta de destino. */
+export function parseOffPlatformRows(value: unknown): { kind: string; description: string; amountCents: number }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((row) => {
+    if (!isRecord(row)) return [];
+    const kind = str(row.kind);
+    const description = str(row.description);
+    if (!kind || !description) return [];
+    const quantity = int(row.quantity);
+    return [
+      {
+        kind,
+        description,
+        amountCents: int(row.amount_cents),
+        quantity: quantity >= 1 && quantity <= 30 ? quantity : null,
+        paymentMethod: str(row.payment_method),
+      },
+    ];
+  });
 }
 
 export function parseWrappedStatus(value: unknown): WrappedStatus | null {

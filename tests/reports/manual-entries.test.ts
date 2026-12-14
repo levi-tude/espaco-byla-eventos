@@ -353,7 +353,7 @@ describe("planilha", () => {
     const manual: ManualEntries = {
       full: true,
       totalCents: 100,
-      entries: [{ id: "1", sessionId: null, kind: "meia_fora", description: "=SOMA(A1)", amountCents: 100, account: "+55 conta", note: "-1" }],
+      entries: [{ id: "1", sessionId: null, kind: "meia_fora", description: "=SOMA(A1)", amountCents: 100, account: "+55 conta", note: "-1", quantity: null, paymentMethod: null }],
     };
     const view = buildReportView({ money: "full", report, admin, organizer: null, sessionId: null, sessionLabels: labels, manual });
     const csv = buildEventReportCsv(view, "Evento");

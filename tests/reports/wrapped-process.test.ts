@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { previewEventWrapped, runEventWrappedEmails, sendEventWrapped } from "@/lib/reports/wrapped-process";
+import { previewEventWrapped, resendEventWrapped, runEventWrappedEmails, sendEventWrapped } from "@/lib/reports/wrapped-process";
 import type { WrappedEmailConfig } from "@/lib/email/send-wrapped";
 
 const eventId = "63f69529-3866-440a-b440-01bf70d92608";
@@ -34,13 +34,28 @@ const config: WrappedEmailConfig = {
   adminEmail,
 };
 
-function client(handlers: Record<string, (args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>>) {
+type Rpc = (args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+
+function client(handlers: Record<string, Rpc>, bonusCount = 0) {
+  const all: Record<string, Rpc> = {
+    event_wrapped_off_platform: async () => ({ data: [], error: null }),
+    consume_rate_limit: async () => ({ data: true, error: null }),
+    ...handlers,
+  };
+  const filters = {
+    select: () => filters,
+    eq: () => filters,
+    in: async () => ({ count: bonusCount, error: null, data: null }),
+    delete: () => filters,
+    then: (resolve: (value: { error: null }) => void) => resolve({ error: null }),
+  };
   return {
     rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
-      const handle = handlers[name];
+      const handle = all[name];
       if (!handle) return { data: null, error: { message: `rpc inesperada: ${name}`, code: "PGRST202" } };
       return handle(args);
     }),
+    from: () => filters,
   };
 }
 
@@ -75,7 +90,9 @@ describe("envio da retrospectiva", () => {
     expect(result.letters[1]?.role).toBe("organizador");
     expect(result.letters[1]?.text).not.toContain("Tarifa do provedor");
     expect(send).not.toHaveBeenCalled();
-    expect(admin.rpc.mock.calls.map(([name]) => name)).toEqual(["event_wrapped_payload"]);
+    expect(admin.rpc.mock.calls.map(([name]) => name)).toEqual(["event_wrapped_payload", "event_wrapped_off_platform"]);
+    expect(result.letters[1]?.html).toContain("Ingressos no site");
+    expect(result.letters[1]?.html).not.toMatch(/taxa|tarifa|provedor|líquida/i);
   });
 
   it("envia uma vez para cada destinatário e registra o envio", async () => {
@@ -189,6 +206,148 @@ describe("envio da retrospectiva", () => {
     });
     const result = await runEventWrappedEmails(admin as never, { config, send, organizerEmail: lookup });
     expect(result).toEqual({ status: "ok", events: 1, sent: 2, failed: 0, skipped: 0 });
+  });
+
+  it("o reenvio manual não apaga o envio automático e extras recebem só o resumo do organizador", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const extra = "copia@example.com";
+    const secret = "conta-destino-secreta";
+    const admin = client({
+      event_wrapped_payload: async () => ({ data: payload, error: null }),
+      event_wrapped_off_platform: async () => ({
+        data: [
+          {
+            kind: "inteira_fora",
+            description: `2 inteiras ${secret}`,
+            amount_cents: 33_000,
+            destination_account: secret,
+            note: secret,
+          },
+        ],
+        error: null,
+      }),
+      event_wrapped_status: async () => ({
+        data: {
+          event_id: eventId,
+          ended: true,
+          due: true,
+          admin_sent_at: "2026-12-02T12:00:00Z",
+          organizador_sent_at: null,
+        },
+        error: null,
+      }),
+      log_audit: async () => ({ data: null, error: null }),
+    });
+    const nonce = "00000000-0000-4000-8000-0000000000cc";
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      ` ${extra}, ${extra}; ${organizerEmail} `,
+      actorId,
+      { confirmed: true, nonce },
+      { config, send, organizerEmail: lookup },
+    );
+    expect(result).toEqual({ status: "ok", sent: 3, failed: 0, extra: 1 });
+    expect(admin.rpc.mock.calls.some(([name]) => name === "claim_event_wrapped_email")).toBe(false);
+    expect(admin.rpc.mock.calls.some(([name]) => name === "mark_event_wrapped_email_sent")).toBe(false);
+    expect(admin.rpc.mock.calls.some(([name]) => name === "release_event_wrapped_email")).toBe(false);
+    const audit = admin.rpc.mock.calls.find(([name]) => name === "log_audit");
+    expect(audit?.[1]).toMatchObject({
+      p_actor: actorId,
+      p_action: "retrospectiva_reenviada",
+      p_event_id: eventId,
+      p_details: { extra_count: 1 },
+    });
+    expect(JSON.stringify(audit?.[1])).not.toContain(extra);
+    expect(JSON.stringify(audit?.[1])).not.toContain(secret);
+    const contents = send.mock.calls.map((call) => call[0]);
+    expect(contents.map((item) => item.to)).toEqual([adminEmail, organizerEmail, extra]);
+    const extraMail = contents[2];
+    expect(extraMail.content.text).toContain("Ingressos pagos fora do site");
+    expect(extraMail.content.text).toContain("R$");
+    expect(extraMail.content.text).not.toMatch(/taxa|tarifa|provedor|líquida/i);
+    expect(extraMail.content.html).not.toContain(secret);
+    expect(extraMail.content.text).not.toContain(secret);
+    expect(extraMail.idempotencyKey).not.toContain(extra);
+    expect(extraMail.idempotencyKey).toMatch(/\/extra\/0$/);
+    expect(contents[0].content.text).toContain("Tarifa do provedor");
+    expect(contents[0].idempotencyKey).toBe(`retrospectiva/${eventId}/reenvio/${nonce}/admin`);
+  });
+
+  it("mais de 5 e-mails extras não envia nem audita", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const admin = client({
+      event_wrapped_payload: async () => ({ data: payload, error: null }),
+      log_audit: async () => ({ data: null, error: null }),
+    });
+    const many = ["a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com", "f@example.com"];
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      many,
+      actorId,
+      { confirmed: true, nonce: "00000000-0000-4000-8000-0000000000cc" },
+      { config, send, organizerEmail: lookup },
+    );
+    expect(result.status).toBe("invalid_extras");
+    if (result.status === "invalid_extras") expect(result.error).not.toMatch(/@/);
+    expect(send).not.toHaveBeenCalled();
+    expect(admin.rpc.mock.calls.some(([name]) => name === "log_audit")).toBe(false);
+  });
+
+  it("sem confirmação no servidor o reenvio não sai", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const admin = client({});
+    const result = await resendEventWrapped(admin as never, eventId, "", actorId, {
+      confirmed: false,
+      nonce: "00000000-0000-4000-8000-0000000000cc",
+    });
+    expect(result).toEqual({ status: "not_confirmed" });
+    expect(send).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  it("não reenvia se a retrospectiva ainda não foi enviada", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const admin = client({
+      event_wrapped_status: async () => ({
+        data: { event_id: eventId, ended: true, due: true, admin_sent_at: null, organizador_sent_at: null },
+        error: null,
+      }),
+    });
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      "",
+      actorId,
+      { confirmed: true, nonce: "00000000-0000-4000-8000-0000000000cc" },
+      { config, send, organizerEmail: lookup },
+    );
+    expect(result).toEqual({ status: "not_sent" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("um segundo reenvio do mesmo evento, logo em seguida, não envia de novo", async () => {
+    const actorId = "00000000-0000-4000-8000-0000000000bb";
+    const admin = client({
+      event_wrapped_status: async () => ({
+        data: { event_id: eventId, ended: true, due: true, admin_sent_at: "2026-12-02T12:00:00Z", organizador_sent_at: null },
+        error: null,
+      }),
+      event_wrapped_payload: async () => ({ data: payload, error: null }),
+      consume_rate_limit: async () => ({ data: false, error: null }),
+    });
+    const result = await resendEventWrapped(
+      admin as never,
+      eventId,
+      "",
+      actorId,
+      { confirmed: true, nonce: "00000000-0000-4000-8000-0000000000cd" },
+      { config, send, organizerEmail: lookup },
+    );
+    expect(result).toEqual({ status: "too_soon" });
+    expect(send).not.toHaveBeenCalled();
+    expect(admin.rpc.mock.calls.some(([name]) => name === "log_audit")).toBe(false);
   });
 
   it("sem configuração de e-mail não envia", async () => {

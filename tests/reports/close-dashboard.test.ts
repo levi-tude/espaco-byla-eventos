@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { formatMoney } from "@/lib/domain/service-fee";
-import { buildCloseModel, buildWrappedClose, firstNameOnly } from "@/lib/reports/close-dashboard";
+import { buildCloseModel, buildWrappedClose, firstNameOnly, summarizeOffPlatform } from "@/lib/reports/close-dashboard";
 import type { ManualEntries } from "@/lib/reports/manual-entries";
 import { buildReportView, type AdminFinance, type EventReport, type OrganizerFinance, type ReportSession } from "@/lib/reports/model";
 
@@ -131,6 +131,8 @@ const manual: ManualEntries = {
       amountCents: 5_000,
       account: ACCOUNT,
       note: "public_token abc",
+      quantity: null,
+      paymentMethod: null,
     },
     {
       id: "e2",
@@ -140,6 +142,8 @@ const manual: ManualEntries = {
       amountCents: 2_500,
       account: "chave pix secreta",
       note: null,
+      quantity: null,
+      paymentMethod: null,
     },
   ],
 };
@@ -165,6 +169,10 @@ describe("fechamento por papel", () => {
     const model = buildCloseModel(viewFor("full"));
     const text = blob(model);
     expect(model.audience).toBe("admin");
+    expect(model.kpis.find((item) => item.id === "fora")?.value).toBe(formatMoney(7_500));
+    expect(model.kpis.find((item) => item.id === "vendidos")?.value).toBe("69");
+    expect(model.kpis.find((item) => item.id === "fora_qtd")?.value).toBe("3");
+    expect(model.kpis.find((item) => item.id === "bonus")?.value).toBe("6");
     expect(model.kpis.map((item) => item.label)).toEqual(
       expect.arrayContaining(["Total dos ingressos", "Receita no site", "Taxa de serviço", "Tarifa do provedor", "Taxa líquida"]),
     );
@@ -253,6 +261,8 @@ describe("fechamento por papel", () => {
             amountCents: 4_000,
             account: null,
             note: null,
+            quantity: null,
+            paymentMethod: null,
           },
         ],
       },
@@ -280,6 +290,13 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     present: 8,
     refundedOrders: 0,
     payoutDueDate: null,
+    offPlatformCents: 0,
+    offPlatformTickets: 0,
+    offPlatformBonusTickets: 0,
+    siteBonusTickets: 0,
+    siteTypes: [],
+    siteMethods: [],
+    offMethods: [],
   };
 
   it("o do organizador não leva taxa", () => {
@@ -298,6 +315,163 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     expect(text).toContain(formatMoney(PROVIDER));
     expect(text).toContain(formatMoney(NET));
   });
+
+  it("admin_dev vê o mesmo resumo completo do admin", () => {
+    expect(buildWrappedClose("admin_dev", payload)).toEqual(buildWrappedClose("admin", payload));
+  });
+
+  it("o total do organizador junta site e fora, sem taxa nem tarifa", () => {
+    const close = buildWrappedClose("organizador", {
+      ...payload,
+      organizerCents: 135_000,
+      offPlatformCents: 33_000,
+      offPlatformTickets: 4,
+      offPlatformBonusTickets: 0,
+      siteBonusTickets: 0,
+      ticketsValid: 10,
+    });
+    const text = blob(close);
+    expect(text).toContain(formatMoney(168_000));
+    expect(text).toContain(formatMoney(135_000));
+    expect(text).toContain(formatMoney(33_000));
+    expect(text).toContain("Ingressos no site");
+    expect(text).not.toContain(formatMoney(FEE));
+    expect(text).not.toContain(formatMoney(PROVIDER));
+    expect(text).not.toContain(formatMoney(NET));
+    expect(text).not.toContain(formatMoney(CLIENT_PAID));
+    expect(text).not.toMatch(/taxa|tarifa|provedor|líquida|mercado pago/i);
+    expect(close).toEqual(
+      buildWrappedClose("novo_papel", {
+        ...payload,
+        organizerCents: 135_000,
+        offPlatformCents: 33_000,
+        offPlatformTickets: 4,
+        offPlatformBonusTickets: 0,
+        siteBonusTickets: 0,
+        ticketsValid: 10,
+      }),
+    );
+  });
+
+  it("conta fora da plataforma igual ao fechamento: inteira, meia, e ignora correção e bônus", () => {
+    const summary = summarizeOffPlatform([
+      { kind: "meia_fora", description: "2 inteiras na porta", amountCents: 20_000 },
+      { kind: "inteira_fora", description: "inteira", amountCents: 13_000 },
+      { kind: "diferenca_meia", description: "diferença de meia", amountCents: 3_000 },
+      { kind: "correcao", description: "ajuste", amountCents: -3_000 },
+      { kind: "meia_fora", description: "bônus na porta", amountCents: 0 },
+      { kind: "outro", description: "não entra", amountCents: 9_999 },
+    ]);
+    expect(summary.amountCents).toBe(33_000);
+    expect(summary.tickets).toBe(3);
+    expect(summary.bonus).toBe(1);
+    expect(summary.reclassified).toBe(1);
+  });
+
+  it("soma cada quantidade da descrição e não conta bônus como vendido", () => {
+    const summary = summarizeOffPlatform([
+      {
+        kind: "meia_fora",
+        description: "Exceção: Danielle Pires — ingresso 17h pago por fora (cartão de crédito, presencial)",
+        amountCents: 4_500,
+      },
+      {
+        kind: "meia_fora",
+        description: "Exceção: Cinthia Moreira — ingresso 17h pago por fora (Pix, outra conta)",
+        amountCents: 4_500,
+      },
+      {
+        kind: "meia_fora",
+        description: "Joyce — 1 inteira + 1 meia 17h pagas por fora (Pix, outra conta)",
+        amountCents: 9_000,
+      },
+      {
+        kind: "meia_fora",
+        description: "Julia Gabrielle — 2 meias 17h pagas por fora (Pix, outra conta)",
+        amountCents: 6_000,
+      },
+      {
+        kind: "meia_fora",
+        description: "Venda na porta — 1 meia 17h paga por fora (Pix, outra conta), 17h09",
+        amountCents: 3_000,
+      },
+      {
+        kind: "meia_fora",
+        description: "Venda na porta — 1 inteira 17h paga por fora (Pix, outra conta), 16h37",
+        amountCents: 6_000,
+      },
+    ]);
+    expect(summary.amountCents).toBe(33_000);
+    expect(summary.tickets).toBe(8);
+    expect(summary.bonus).toBe(0);
+    expect(summary.methods).toEqual([
+      { label: "Cartão presencial", count: 1, cents: 4_500 },
+      { label: "Pix", count: 7, cents: 28_500 },
+    ]);
+  });
+
+  it("coluna quantity e payment_method vencem a descrição", () => {
+    const summary = summarizeOffPlatform([
+      {
+        kind: "meia_fora",
+        description: "1 meia no pix",
+        amountCents: 1_000,
+        quantity: 2,
+        paymentMethod: "cartao",
+      },
+    ]);
+    expect(summary.tickets).toBe(2);
+    expect(summary.methods).toEqual([{ label: "Cartão presencial", count: 2, cents: 1_000 }]);
+  });
+
+  it("o e-mail separa vendidos e bônus e mantém o comparecimento do site", () => {
+    const close = buildWrappedClose("organizador", {
+      ...payload,
+      organizerCents: 135_000,
+      offPlatformCents: 33_000,
+      offPlatformTickets: 8,
+      offPlatformBonusTickets: 0,
+      siteBonusTickets: 23,
+      ticketsValid: 59,
+      present: 48,
+    });
+    const section = (title: string) => close.sections.find((item) => item.title === title);
+    expect(section("Ingressos no site")?.lines[0]).toEqual({ label: "Quantidade", value: "36" });
+    expect(section("Ingressos pagos fora do site")?.lines[0]).toEqual({ label: "Quantidade", value: "8" });
+    expect(section("Bônus e cortesias")?.lines).toEqual([{ label: "Quantidade", value: "15" }]);
+    expect(section("Totais")?.lines).toEqual(
+      expect.arrayContaining([
+        { label: "Ingressos emitidos", value: "59" },
+        { label: "Valor total", value: formatMoney(168_000) },
+        { label: "Presentes", value: "48 de 59" },
+        { label: "Comparecimento", value: "81%" },
+      ]),
+    );
+    expect(section("Financeiro da plataforma")).toBeUndefined();
+    expect(36 + 8 + 15).toBe(59);
+    const text = blob(close);
+    expect(text).toContain(formatMoney(168_000));
+    expect(text).toContain(formatMoney(135_000));
+    expect(text).toContain(formatMoney(33_000));
+    expect(text).not.toContain(`"value":"23"`);
+    expect(text).not.toContain(`"value":"44"`);
+    expect(text).not.toMatch(/taxa|tarifa|provedor|líquida/i);
+  });
+
+  it.each(["novo_papel", "secretaria", "ADMIN", " admin", ""])(
+    "papel sem modo completo (%j) fica no recorte do organizador",
+    (role) => {
+      const close = buildWrappedClose(role, payload);
+      const text = blob(close);
+      expect(close).toEqual(buildWrappedClose("organizador", payload));
+      expect(text).toContain(formatMoney(RECEIVE));
+      expect(text).not.toContain(formatMoney(FEE));
+      expect(text).not.toContain(formatMoney(PROVIDER));
+      expect(text).not.toContain(formatMoney(NET));
+      expect(text).not.toContain(formatMoney(CLIENT_PAID));
+      expect(text).not.toMatch(/taxa|tarifa|provedor|líquida|mercado pago/i);
+    },
+  );
 });
 
 describe("migração da inteira fora", () => {
