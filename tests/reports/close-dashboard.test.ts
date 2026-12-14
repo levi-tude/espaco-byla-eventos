@@ -131,6 +131,8 @@ const manual: ManualEntries = {
       amountCents: 5_000,
       account: ACCOUNT,
       note: "public_token abc",
+      quantity: null,
+      paymentMethod: null,
     },
     {
       id: "e2",
@@ -140,6 +142,8 @@ const manual: ManualEntries = {
       amountCents: 2_500,
       account: "chave pix secreta",
       note: null,
+      quantity: null,
+      paymentMethod: null,
     },
   ],
 };
@@ -166,7 +170,9 @@ describe("fechamento por papel", () => {
     const text = blob(model);
     expect(model.audience).toBe("admin");
     expect(model.kpis.find((item) => item.id === "fora")?.value).toBe(formatMoney(7_500));
-    expect(model.kpis.find((item) => item.id === "vendidos")?.value).toBe("72");
+    expect(model.kpis.find((item) => item.id === "vendidos")?.value).toBe("69");
+    expect(model.kpis.find((item) => item.id === "fora_qtd")?.value).toBe("3");
+    expect(model.kpis.find((item) => item.id === "bonus")?.value).toBe("6");
     expect(model.kpis.map((item) => item.label)).toEqual(
       expect.arrayContaining(["Total dos ingressos", "Receita no site", "Taxa de serviço", "Tarifa do provedor", "Taxa líquida"]),
     );
@@ -255,6 +261,8 @@ describe("fechamento por papel", () => {
             amountCents: 4_000,
             account: null,
             note: null,
+            quantity: null,
+            paymentMethod: null,
           },
         ],
       },
@@ -286,6 +294,9 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     offPlatformTickets: 0,
     offPlatformBonusTickets: 0,
     siteBonusTickets: 0,
+    siteTypes: [],
+    siteMethods: [],
+    offMethods: [],
   };
 
   it("o do organizador não leva taxa", () => {
@@ -323,8 +334,7 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     expect(text).toContain(formatMoney(168_000));
     expect(text).toContain(formatMoney(135_000));
     expect(text).toContain(formatMoney(33_000));
-    expect(text).toContain("Ingressos vendidos");
-    expect(text).toContain("14");
+    expect(text).toContain("Ingressos no site");
     expect(text).not.toContain(formatMoney(FEE));
     expect(text).not.toContain(formatMoney(PROVIDER));
     expect(text).not.toContain(formatMoney(NET));
@@ -394,6 +404,24 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
     expect(summary.amountCents).toBe(33_000);
     expect(summary.tickets).toBe(8);
     expect(summary.bonus).toBe(0);
+    expect(summary.methods).toEqual([
+      { label: "Cartão presencial", count: 1, cents: 4_500 },
+      { label: "Pix", count: 7, cents: 28_500 },
+    ]);
+  });
+
+  it("coluna quantity e payment_method vencem a descrição", () => {
+    const summary = summarizeOffPlatform([
+      {
+        kind: "meia_fora",
+        description: "1 meia no pix",
+        amountCents: 1_000,
+        quantity: 2,
+        paymentMethod: "cartao",
+      },
+    ]);
+    expect(summary.tickets).toBe(2);
+    expect(summary.methods).toEqual([{ label: "Cartão presencial", count: 2, cents: 1_000 }]);
   });
 
   it("o e-mail separa vendidos e bônus e mantém o comparecimento do site", () => {
@@ -407,14 +435,26 @@ describe("e-mail da retrospectiva segue o mesmo recorte", () => {
       ticketsValid: 59,
       present: 48,
     });
+    const section = (title: string) => close.sections.find((item) => item.title === title);
+    expect(section("Ingressos no site")?.lines[0]).toEqual({ label: "Quantidade", value: "36" });
+    expect(section("Ingressos pagos fora do site")?.lines[0]).toEqual({ label: "Quantidade", value: "8" });
+    expect(section("Bônus e cortesias")?.lines).toEqual([{ label: "Quantidade", value: "15" }]);
+    expect(section("Totais")?.lines).toEqual(
+      expect.arrayContaining([
+        { label: "Ingressos emitidos", value: "59" },
+        { label: "Valor total", value: formatMoney(168_000) },
+        { label: "Presentes", value: "48 de 59" },
+        { label: "Comparecimento", value: "81%" },
+      ]),
+    );
+    expect(section("Financeiro da plataforma")).toBeUndefined();
+    expect(36 + 8 + 15).toBe(59);
     const text = blob(close);
-    expect(text).toContain(`"label":"Ingressos vendidos","value":"44"`);
-    expect(text).toContain(`"label":"Bônus e cortesias","value":"23"`);
-    expect(text).toContain("48 de 59");
-    expect(text).toContain("81%");
     expect(text).toContain(formatMoney(168_000));
     expect(text).toContain(formatMoney(135_000));
     expect(text).toContain(formatMoney(33_000));
+    expect(text).not.toContain(`"value":"23"`);
+    expect(text).not.toContain(`"value":"44"`);
     expect(text).not.toMatch(/taxa|tarifa|provedor|líquida/i);
   });
 

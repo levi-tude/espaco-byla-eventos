@@ -26,14 +26,17 @@ const payload: WrappedPayload = {
   offPlatformTickets: 0,
   offPlatformBonusTickets: 0,
   siteBonusTickets: 0,
+  siteTypes: [],
+  siteMethods: [],
+  offMethods: [],
 };
 
 describe("buildWrappedEmail", () => {
   it("o organizador vê o que recebe e o comparecimento, sem taxa nem tarifa", () => {
     const email = buildWrappedEmail("organizador", payload, appUrl);
     expect(email.subject).toBe('Retrospectiva: Cápsulas <b>"A&B"</b>');
-    expect(email.text).toContain(`Receita no site: ${formatMoney(283000)}`);
-    expect(email.text).toContain(`Total dos ingressos: ${formatMoney(283000)}`);
+    expect(email.text).toContain("Ingressos no site");
+    expect(email.text).toContain(`Valor: ${formatMoney(283000)}`);
     expect(email.text).toContain("Presentes: 89 de 97");
     expect(email.text).toContain("Comparecimento: 92%");
     expect(email.text).toContain("1 pedido estornado");
@@ -53,7 +56,8 @@ describe("buildWrappedEmail", () => {
     const email = buildWrappedEmail("admin", payload, appUrl);
     expect(email.subject).toBe('Retrospectiva completa: Cápsulas <b>"A&B"</b>');
     expect(email.text).toContain(`O cliente pagou: ${formatMoney(301084)}`);
-    expect(email.text).toContain(`Receita no site: ${formatMoney(283000)}`);
+    expect(email.text).toContain("Ingressos no site");
+    expect(email.text).toContain(`Valor: ${formatMoney(283000)}`);
     expect(email.text).toContain(`Taxa de serviço bruta: ${formatMoney(18084)}`);
     expect(email.text).toContain(`Tarifa do provedor: ${formatMoney(5350)}`);
     expect(email.text).toContain(`Taxa líquida: ${formatMoney(12734)}`);
@@ -87,7 +91,8 @@ describe("buildWrappedEmail", () => {
       const email = buildWrappedEmail(role, payload, appUrl);
       const all = `${email.subject}\n${email.text}\n${email.html}`;
       expect(email).toEqual(buildWrappedEmail("organizador", payload, appUrl));
-      expect(all).toContain(`Receita no site: ${formatMoney(283000)}`);
+      expect(all).toContain("Ingressos no site");
+      expect(all).toContain(`Valor: ${formatMoney(283000)}`);
       expect(all).not.toContain(formatMoney(301084));
       expect(all).not.toContain(formatMoney(18084));
       expect(all).not.toContain(formatMoney(5350));
@@ -114,10 +119,11 @@ describe("buildWrappedEmail", () => {
     const admin = buildWrappedEmail("admin", withOff, appUrl);
     const all = `${organizer.subject}\n${organizer.text}\n${organizer.html}`;
     expect(unknown).toEqual(organizer);
-    expect(all).toContain(`Total dos ingressos: ${formatMoney(168_000)}`);
-    expect(all).toContain(`Receita no site: ${formatMoney(135_000)}`);
-    expect(all).toContain(`Receita fora da plataforma: ${formatMoney(33_000)}`);
-    expect(all).toContain("Ingressos vendidos: 14");
+    expect(all).toContain(`Valor total: ${formatMoney(168_000)}`);
+    expect(all).toContain(`Valor: ${formatMoney(135_000)}`);
+    expect(all).toContain(`Valor: ${formatMoney(33_000)}`);
+    expect(all).toContain("Ingressos no site");
+    expect(all).not.toContain("Ingressos vendidos: 14");
     expect(all).not.toContain(formatMoney(withOff.clientPaidCents));
     expect(all).not.toContain(formatMoney(withOff.serviceFeeCents));
     expect(all).not.toContain(formatMoney(withOff.providerFeeCents));
@@ -125,7 +131,7 @@ describe("buildWrappedEmail", () => {
     expect(all).not.toMatch(/taxa|provedor|tarifa|líquida|mercado pago|destination_account/i);
     expect(organizer.html).toContain("#4080FC");
     expect(organizer.html).toContain("#FFBD38");
-    expect(admin.text).toContain(`Total dos ingressos: ${formatMoney(168_000)}`);
+    expect(admin.text).toContain(`Valor total: ${formatMoney(168_000)}`);
     expect(admin.text).toContain("Tarifa do provedor");
     expect(admin.text).toContain(formatMoney(withOff.providerFeeCents));
     expect(admin.text).toContain(formatMoney(withOff.netFeeCents));

@@ -27,8 +27,11 @@ export type WrappedPayload = {
   /** Ingressos vendidos fora da plataforma. Bônus fica em offPlatformBonusTickets. */
   offPlatformTickets: number;
   offPlatformBonusTickets: number;
-  /** Cortesias válidas no site. Não entram em ingressos vendidos. */
+  /** Cortesias válidas no site. Incluem quem pagou fora. O bônus de verdade desconta esses. */
   siteBonusTickets: number;
+  siteTypes: { label: string; count: number }[];
+  siteMethods: { label: string; count: number; cents: number }[];
+  offMethods: { label: string; count: number; cents: number }[];
 };
 
 export type WrappedStatus = {
@@ -94,6 +97,9 @@ export function parseWrappedPayload(value: unknown): WrappedPayload | null {
     offPlatformTickets: 0,
     offPlatformBonusTickets: 0,
     siteBonusTickets: 0,
+    siteTypes: [],
+    siteMethods: [],
+    offMethods: [],
   };
 }
 
@@ -105,7 +111,16 @@ export function parseOffPlatformRows(value: unknown): { kind: string; descriptio
     const kind = str(row.kind);
     const description = str(row.description);
     if (!kind || !description) return [];
-    return [{ kind, description, amountCents: int(row.amount_cents) }];
+    const quantity = int(row.quantity);
+    return [
+      {
+        kind,
+        description,
+        amountCents: int(row.amount_cents),
+        quantity: quantity >= 1 && quantity <= 30 ? quantity : null,
+        paymentMethod: str(row.payment_method),
+      },
+    ];
   });
 }
 

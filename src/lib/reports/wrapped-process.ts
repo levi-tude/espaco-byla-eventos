@@ -4,6 +4,7 @@ import { maskEmail } from "@/lib/domain/mask";
 import { isUuid } from "@/lib/domain/ticket-types";
 import { buildWrappedEmail, type WrappedEmailContent } from "@/lib/email/wrapped-template";
 import { attachOffPlatform } from "@/lib/reports/close-dashboard";
+import { summarizeSiteTickets } from "@/lib/reports/close-figures";
 import { RATE_LIMITS, releaseRateLimit, tryConsumeRateLimit } from "@/lib/security/rate-limit";
 import {
   sendWrappedEmail,
@@ -101,27 +102,66 @@ async function loadPayload(admin: AdminClient, eventId: string): Promise<Payload
     console.error("[retrospectiva] Falha ao ler o recebido fora da plataforma.", off.error.code);
     return { ok: false, status: "off_platform" };
   }
-  const siteBonusTickets = await loadSiteBonusTickets(admin, eventId);
-  if (siteBonusTickets === null) return { ok: false, status: "off_platform" };
+  const site = await loadSiteFigures(admin, eventId);
+  if (!site) return { ok: false, status: "off_platform" };
   return {
     ok: true,
-    payload: { ...attachOffPlatform(parsed, parseOffPlatformRows(off.data)), siteBonusTickets },
+    payload: {
+      ...attachOffPlatform(parsed, parseOffPlatformRows(off.data)),
+      siteBonusTickets: site.bonusTickets,
+      siteTypes: site.types,
+      siteMethods: site.methods,
+    },
   };
 }
 
-/** Cortesias válidas no site. Só o tipo e a situação; sem nome, e-mail ou código. */
-async function loadSiteBonusTickets(admin: AdminClient, eventId: string): Promise<number | null> {
-  const { count, error } = await admin
+function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null) : [];
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+function whole(value: unknown): number {
+  const n = typeof value === "number" ? value : Number.NaN;
+  return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+/** Ingressos válidos do site: tipo, preço e forma de pagamento. Sem nome nem e-mail. */
+async function loadSiteFigures(admin: AdminClient, eventId: string) {
+  const tickets = await admin
     .from("tickets")
-    .select("id", { count: "exact", head: true })
+    .select("kind, price_cents, ticket_type_id, order_id")
     .eq("event_id", eventId)
-    .eq("kind", "cortesia")
     .in("status", ["pago", "check_in"]);
-  if (error) {
-    console.error("[retrospectiva] Falha ao contar bônus do site.", error.code);
+  if (tickets.error) {
+    console.error("[retrospectiva] Falha ao ler os ingressos do site.", tickets.error.code);
     return null;
   }
-  return count ?? 0;
+  const rows = records(tickets.data);
+  const typeIds = [...new Set(rows.flatMap((row) => { const id = text(row.ticket_type_id); return id ? [id] : []; }))];
+  const orderIds = [...new Set(rows.flatMap((row) => { const id = text(row.order_id); return id ? [id] : []; }))];
+  const types = typeIds.length === 0 ? { data: [], error: null } : await admin.from("ticket_types").select("id, name").in("id", typeIds);
+  const orders = orderIds.length === 0 ? { data: [], error: null } : await admin.from("orders").select("id, payment_method").in("id", orderIds);
+  if (types.error) {
+    console.error("[retrospectiva] Falha ao ler os tipos de ingresso.", types.error.code);
+    return null;
+  }
+  if (orders.error) {
+    console.error("[retrospectiva] Falha ao ler a forma de pagamento.", orders.error.code);
+    return null;
+  }
+  const typeName = new Map(records(types.data).map((row) => [text(row.id) ?? "", text(row.name) ?? ""]));
+  const method = new Map(records(orders.data).map((row) => [text(row.id) ?? "", text(row.payment_method)]));
+  return summarizeSiteTickets(
+    rows.map((row) => ({
+      kind: text(row.kind) ?? "",
+      typeName: typeName.get(text(row.ticket_type_id) ?? "") ?? "",
+      priceCents: whole(row.price_cents),
+      paymentMethod: method.get(text(row.order_id) ?? "") ?? null,
+    })),
+  );
 }
 
 export async function loadWrappedStatus(admin: AdminClient, eventId: string): Promise<WrappedStatus | null> {

@@ -36,18 +36,8 @@ function channelBar(bars: { width: number; color: string }[]): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 6px 12px;border-radius:999px;overflow:hidden;"><tr>${cells}</tr></table>`;
 }
 
-function layout(input: {
-  title: string;
-  intro: string;
-  lines: { label: string; value: string }[];
-  bars: { label: string; width: number; color: string }[];
-  checkInPercent: number;
-  note: string;
-  buttonLabel: string;
-  link: string;
-  footer: string;
-}): string {
-  const cards = input.lines
+function cardsOf(lines: { label: string; value: string }[]): string {
+  return lines
     .map(
       (line, index) => `
                 <td width="50%" style="padding:6px;vertical-align:top;">
@@ -65,6 +55,26 @@ function layout(input: {
       if (index % 2 === 0) rows.push(`<tr>${cell}${all[index + 1] ?? "<td></td>"}</tr>`);
       return rows;
     }, [])
+    .join("");
+}
+
+function layout(input: {
+  title: string;
+  intro: string;
+  sections: { title: string; lines: { label: string; value: string }[] }[];
+  bars: { label: string; width: number; color: string }[];
+  checkInPercent: number;
+  note: string;
+  buttonLabel: string;
+  link: string;
+  footer: string;
+}): string {
+  const sections = input.sections
+    .map(
+      (section) => `
+                <h2 style="margin:18px 6px 8px;font-size:16px;line-height:22px;color:#0c3974;">${escapeHtml(section.title)}</h2>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${cardsOf(section.lines)}</table>`,
+    )
     .join("");
   const width = Math.max(0, Math.min(input.checkInPercent, 100));
   return `<!doctype html>
@@ -88,8 +98,7 @@ function layout(input: {
                 <h1 style="margin:0 0 12px;padding:0 6px;font-size:22px;line-height:28px;color:#111111;">${escapeHtml(input.title)}</h1>
                 <p style="margin:0 0 12px;padding:0 6px;font-size:15px;line-height:22px;color:#333333;">${escapeHtml(input.intro)}</p>
                 ${channelBar(input.bars)}
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${cards}
-                </table>
+                ${sections}
                 <div style="margin:12px 6px 0;">
                   <div style="font-size:13px;color:#52525b;">Comparecimento</div>
                   <div style="margin-top:6px;height:10px;background:#e4e4e7;border-radius:999px;">
@@ -126,8 +135,7 @@ export function buildWrappedEmail(role: string, payload: WrappedPayload, appUrl:
     "",
     close.intro,
     "",
-    ...close.lines.map((line) => `${line.label}: ${line.value}`),
-    "",
+    ...close.sections.flatMap((section) => [section.title, ...section.lines.map((line) => `${line.label}: ${line.value}`), ""]),
     close.note,
     "",
     `${close.buttonLabel}: ${link}`,
@@ -139,7 +147,7 @@ export function buildWrappedEmail(role: string, payload: WrappedPayload, appUrl:
     html: layout({
       title: close.title,
       intro: close.intro,
-      lines: close.lines,
+      sections: close.sections,
       bars: close.bars,
       checkInPercent: close.checkInPercent,
       note: close.note,

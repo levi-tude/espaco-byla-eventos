@@ -91,7 +91,7 @@ describe("envio da retrospectiva", () => {
     expect(result.letters[1]?.text).not.toContain("Tarifa do provedor");
     expect(send).not.toHaveBeenCalled();
     expect(admin.rpc.mock.calls.map(([name]) => name)).toEqual(["event_wrapped_payload", "event_wrapped_off_platform"]);
-    expect(result.letters[1]?.html).toContain("Receita no site");
+    expect(result.letters[1]?.html).toContain("Ingressos no site");
     expect(result.letters[1]?.html).not.toMatch(/taxa|tarifa|provedor|líquida/i);
   });
 
@@ -263,7 +263,7 @@ describe("envio da retrospectiva", () => {
     const contents = send.mock.calls.map((call) => call[0]);
     expect(contents.map((item) => item.to)).toEqual([adminEmail, organizerEmail, extra]);
     const extraMail = contents[2];
-    expect(extraMail.content.text).toContain("Receita fora da plataforma");
+    expect(extraMail.content.text).toContain("Ingressos pagos fora do site");
     expect(extraMail.content.text).toContain("R$");
     expect(extraMail.content.text).not.toMatch(/taxa|tarifa|provedor|líquida/i);
     expect(extraMail.content.html).not.toContain(secret);
