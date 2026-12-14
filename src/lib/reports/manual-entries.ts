@@ -7,10 +7,9 @@
 
 import { formatMoney } from "@/lib/domain/service-fee";
 
-/** Tipos que o banco já aceita ao gravar. `inteira_fora` entra na leitura; a gravação espera a migração. */
-export const MANUAL_KINDS = ["diferenca_meia", "meia_fora", "correcao"] as const;
-const MANUAL_ENTRY_KINDS = [...MANUAL_KINDS, "inteira_fora"] as const;
-export type ManualKind = (typeof MANUAL_ENTRY_KINDS)[number];
+/** Tipos que o banco aceita ao gravar. `inteira_fora` entrou em 14/12/2026. */
+export const MANUAL_KINDS = ["diferenca_meia", "meia_fora", "inteira_fora", "correcao"] as const;
+export type ManualKind = (typeof MANUAL_KINDS)[number];
 
 export const MANUAL_KIND_LABEL: Record<ManualKind, string> = {
   diferenca_meia: "Diferença de meia",
@@ -60,7 +59,7 @@ function int(value: unknown): number {
 }
 
 export function isManualKind(value: unknown): value is ManualKind {
-  return typeof value === "string" && (MANUAL_ENTRY_KINDS as readonly string[]).includes(value);
+  return typeof value === "string" && (MANUAL_KINDS as readonly string[]).includes(value);
 }
 
 export function parseManualEntries(data: unknown): ManualEntries | null {

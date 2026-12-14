@@ -1,8 +1,11 @@
 -- Inteira vendida fora da plataforma.
 --
--- PENDENTE: não aplicar sem aprovação do Levi. O código já entende o tipo
--- `inteira_fora` e, enquanto isso, trata uma meia_fora cuja descrição diz
--- "inteira" como inteira só na tela. Sem esta migração, gravar o tipo novo falha.
+-- Aplicada em 14/12/2026 no projeto Espaço Byla Eventos (rlzyjlrcasqbjztgbgit),
+-- com aprovação do Levi.
+--
+-- O fechamento ainda trata uma meia_fora cuja descrição diz "inteira" como
+-- inteira na tela: dois lançamentos antigos dependem disso e as linhas são
+-- imutáveis.
 --
 -- Só alarga o tipo permitido e a conferência da função de gravação.
 -- Não muda quem lê, quem grava, nem apaga lançamento.

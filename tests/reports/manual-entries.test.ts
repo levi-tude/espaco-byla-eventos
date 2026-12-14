@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +12,8 @@ import { EventReportScreen } from "@/components/reports/EventReportScreen";
 import { formatMoney } from "@/lib/domain/service-fee";
 import { buildEventReportCsv } from "@/lib/reports/csv";
 import {
+  MANUAL_KIND_LABEL,
+  MANUAL_KINDS,
   buildManualView,
   normalizeManualInput,
   parseManualEntries,
@@ -369,6 +373,20 @@ describe("validação do lançamento (mesmas regras do banco)", () => {
     account: "Pix da conta de teste",
     note: null,
   };
+
+  it("o formulário oferece Inteira vendida fora ao lado de Meia vendida fora", () => {
+    expect(MANUAL_KINDS).toEqual(["diferenca_meia", "meia_fora", "inteira_fora", "correcao"]);
+    expect(MANUAL_KIND_LABEL.meia_fora).toBe("Meia vendida fora");
+    expect(MANUAL_KIND_LABEL.inteira_fora).toBe("Inteira vendida fora");
+    const form = readFileSync(join(__dirname, "..", "..", "src/components/reports/ManualEntryButton.tsx"), "utf8");
+    expect(form).toContain("MANUAL_KINDS.map");
+    expect(form).toContain("MANUAL_KIND_LABEL[option]");
+  });
+
+  it("aceita inteira vendida fora com as mesmas regras de valor", () => {
+    const parsed = normalizeManualInput({ ...base, kind: "inteira_fora", description: "1 inteira na porta" });
+    expect(parsed).toMatchObject({ ok: true, value: { kind: "inteira_fora", description: "1 inteira na porta" } });
+  });
 
   it("aceita o lançamento normal e limpa os espaços", () => {
     const parsed = normalizeManualInput({ ...base, description: "  1 meia na porta  ", note: "  ok  " });

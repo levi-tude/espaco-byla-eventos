@@ -308,6 +308,8 @@ describe("migração da inteira fora", () => {
 
   it("só alarga o tipo e não apaga dado nem abre a tabela", () => {
     expect(sql).toContain("inteira_fora");
+    expect(sql).toContain("Aplicada em 14/12/2026");
+    expect(sql).not.toMatch(/PENDENTE|não aplicar/i);
     expect(sql).toContain("check (kind in ('diferenca_meia', 'meia_fora', 'inteira_fora', 'correcao'))");
     expect(sql).not.toMatch(/drop table|drop column|delete from/i);
     expect(sql).not.toMatch(/grant[^;]*to[^;]*\b(anon|service_role)\b/i);
