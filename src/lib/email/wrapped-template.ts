@@ -1,4 +1,4 @@
-import { formatMoney } from "@/lib/domain/service-fee";
+import { buildWrappedClose } from "@/lib/reports/close-dashboard";
 import { wrappedReportPath, type WrappedPayload, type WrappedRole } from "@/lib/reports/wrapped";
 
 export type WrappedEmailContent = {
@@ -20,43 +20,6 @@ function oneLine(value: string): string {
   return value.replace(/[\r\n]+/g, " ").trim();
 }
 
-function peopleLine(payload: WrappedPayload): string {
-  return `${payload.present} de ${payload.ticketsValid}`;
-}
-
-function refundLine(payload: WrappedPayload): string | null {
-  if (payload.refundedOrders <= 0) return null;
-  return payload.refundedOrders === 1
-    ? "1 pedido estornado"
-    : `${payload.refundedOrders} pedidos estornados`;
-}
-
-function organizerLines(payload: WrappedPayload): { label: string; value: string }[] {
-  const lines = [
-    { label: "O cliente pagou", value: formatMoney(payload.clientPaidCents) },
-    { label: "Taxa de serviço (paga pelo cliente)", value: formatMoney(payload.serviceFeeCents) },
-    { label: "Você recebe", value: formatMoney(payload.organizerCents) },
-    { label: "Presentes", value: peopleLine(payload) },
-  ];
-  const refunds = refundLine(payload);
-  if (refunds) lines.push({ label: "Estornos", value: refunds });
-  return lines;
-}
-
-function adminLines(payload: WrappedPayload): { label: string; value: string }[] {
-  const lines = [
-    { label: "O cliente pagou", value: formatMoney(payload.clientPaidCents) },
-    { label: "Organizador", value: formatMoney(payload.organizerCents) },
-    { label: "Taxa de serviço bruta", value: formatMoney(payload.serviceFeeCents) },
-    { label: "Tarifa do provedor", value: formatMoney(payload.providerFeeCents) },
-    { label: "Taxa líquida", value: formatMoney(payload.netFeeCents) },
-    { label: "Presentes", value: peopleLine(payload) },
-  ];
-  const refunds = refundLine(payload);
-  if (refunds) lines.push({ label: "Estornos", value: refunds });
-  return lines;
-}
-
 function reportUrl(appUrl: string, role: WrappedRole, eventId: string): string {
   return `${appUrl.replace(/\/$/, "")}${wrappedReportPath(role, eventId)}`;
 }
@@ -65,42 +28,66 @@ function layout(input: {
   title: string;
   intro: string;
   lines: { label: string; value: string }[];
+  checkInPercent: number;
   note: string;
   buttonLabel: string;
   link: string;
   footer: string;
 }): string {
-  const rows = input.lines
+  const cards = input.lines
     .map(
-      (line) => `
-                <tr>
-                  <td style="padding:8px 0;font-size:15px;color:#555555;">${escapeHtml(line.label)}</td>
-                  <td style="padding:8px 0;font-size:15px;font-weight:bold;color:#111111;text-align:right;">${escapeHtml(line.value)}</td>
-                </tr>`,
+      (line, index) => `
+                <td width="50%" style="padding:6px;vertical-align:top;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${index % 2 === 0 ? "#f3f7ff" : "#fff8ea"};border-radius:12px;border-left:4px solid ${index % 2 === 0 ? "#4080FC" : "#FFBD38"};">
+                    <tr>
+                      <td style="padding:12px 14px;">
+                        <div style="font-size:12px;line-height:16px;color:#52525b;font-weight:bold;text-transform:uppercase;">${escapeHtml(line.label)}</div>
+                        <div style="margin-top:4px;font-size:18px;line-height:24px;font-weight:bold;color:#0a0a0b;">${escapeHtml(line.value)}</div>
+                      </td>
+                    </tr>
+                  </table>
+                </td>`,
     )
+    .reduce<string[]>((rows, cell, index, all) => {
+      if (index % 2 === 0) rows.push(`<tr>${cell}${all[index + 1] ?? "<td></td>"}</tr>`);
+      return rows;
+    }, [])
     .join("");
+  const width = Math.max(0, Math.min(input.checkInPercent, 100));
   return `<!doctype html>
 <html lang="pt-BR">
   <body style="margin:0;padding:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;padding:24px 12px;">
       <tr>
         <td align="center">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;">
             <tr>
-              <td style="background:#111111;padding:20px 24px;color:#ffffff;font-size:18px;font-weight:bold;">ACDH Eventos</td>
+              <td style="background:#0c3974;padding:0;">
+                <div style="height:6px;background:#4080FC;background:linear-gradient(90deg,#4080FC 0%,#7EB6FF 55%,#FFBD38 100%);"></div>
+                <div style="padding:20px 24px;color:#ffffff;">
+                  <div style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#FFBD38;font-weight:bold;">Fechamento</div>
+                  <div style="margin-top:6px;font-size:20px;line-height:26px;font-weight:bold;">ACDH Eventos</div>
+                </div>
+              </td>
             </tr>
             <tr>
-              <td style="padding:28px 24px 8px;">
-                <h1 style="margin:0 0 12px;font-size:22px;line-height:28px;color:#111111;">${escapeHtml(input.title)}</h1>
-                <p style="margin:0 0 16px;font-size:15px;line-height:22px;color:#333333;">${escapeHtml(input.intro)}</p>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}
+              <td style="padding:28px 18px 8px;">
+                <h1 style="margin:0 0 12px;padding:0 6px;font-size:22px;line-height:28px;color:#111111;">${escapeHtml(input.title)}</h1>
+                <p style="margin:0 0 12px;padding:0 6px;font-size:15px;line-height:22px;color:#333333;">${escapeHtml(input.intro)}</p>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${cards}
                 </table>
-                <p style="margin:16px 0 0;font-size:14px;line-height:20px;color:#555555;">${escapeHtml(input.note)}</p>
+                <div style="margin:12px 6px 0;">
+                  <div style="font-size:13px;color:#52525b;">Comparecimento</div>
+                  <div style="margin-top:6px;height:10px;background:#e4e4e7;border-radius:999px;">
+                    <div style="height:10px;width:${width}%;background:#4080FC;border-radius:999px;"></div>
+                  </div>
+                </div>
+                <p style="margin:16px 6px 0;font-size:14px;line-height:20px;color:#555555;">${escapeHtml(input.note)}</p>
               </td>
             </tr>
             <tr>
               <td style="padding:8px 24px 8px;">
-                <a href="${escapeHtml(input.link)}" style="display:inline-block;background:#4080FC;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:12px 20px;border-radius:8px;">${escapeHtml(input.buttonLabel)}</a>
+                <a href="${escapeHtml(input.link)}" style="display:inline-block;background:#4080FC;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:12px 20px;border-radius:999px;">${escapeHtml(input.buttonLabel)}</a>
               </td>
             </tr>
             <tr>
@@ -122,34 +109,33 @@ export function buildWrappedEmail(
   appUrl: string,
 ): WrappedEmailContent {
   const link = reportUrl(appUrl, role, payload.eventId);
-  const eventName = oneLine(payload.eventName);
-  const isAdmin = role === "admin";
-  const lines = isAdmin ? adminLines(payload) : organizerLines(payload);
-  const title = isAdmin ? `Retrospectiva completa: ${eventName}` : `Retrospectiva: ${eventName}`;
-  const intro = isAdmin
-    ? `O evento ${eventName} chegou ao fim. Este é o resumo completo, com a tarifa do provedor.`
-    : `O evento ${eventName} chegou ao fim. Aqui vai o resumo do seu resultado.`;
-  const note = isAdmin
-    ? "A retrospectiva completa está no painel e só abre com o seu login."
-    : "A retrospectiva completa está no site e só abre com o seu login. A taxa de serviço não sai da sua parte. O repasse é por PIX em até 5 dias úteis depois do evento.";
-  const buttonLabel = isAdmin ? "Abrir a retrospectiva no painel" : "Ver a retrospectiva";
+  const close = buildWrappedClose(role, { ...payload, eventName: oneLine(payload.eventName) });
   const footer = "ACDH Eventos";
   const text = [
-    title,
+    close.title,
     "",
-    intro,
+    close.intro,
     "",
-    ...lines.map((line) => `${line.label}: ${line.value}`),
+    ...close.lines.map((line) => `${line.label}: ${line.value}`),
     "",
-    note,
+    close.note,
     "",
-    `${buttonLabel}: ${link}`,
+    `${close.buttonLabel}: ${link}`,
     "",
     footer,
   ].join("\n");
   return {
-    subject: title,
-    html: layout({ title, intro, lines, note, buttonLabel, link, footer }),
+    subject: close.title,
+    html: layout({
+      title: close.title,
+      intro: close.intro,
+      lines: close.lines,
+      checkInPercent: close.checkInPercent,
+      note: close.note,
+      buttonLabel: close.buttonLabel,
+      link,
+      footer,
+    }),
     text,
   };
 }

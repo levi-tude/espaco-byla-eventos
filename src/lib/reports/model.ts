@@ -310,6 +310,8 @@ export type SessionBlock = {
   training: number;
   segments: { key: ReportBucket; label: string; people: number; color: string; percent: number }[];
   moneyLabel: string | null;
+  /** Valor dos ingressos nesta sessão. `null` para quem não vê dinheiro ou se a sessão não veio no financeiro. */
+  moneyCents: number | null;
   pendingLabel: string | null;
 };
 
@@ -356,6 +358,11 @@ export type ReportView = {
   financeCloses: boolean | null;
   simpleLines: { label: string; value: string; emphasis: boolean }[];
   simpleNote: string | null;
+  /**
+   * Valor dos ingressos no recorte (sessão ou evento). Sem taxa e sem tarifa.
+   * `null` quando o papel não vê dinheiro.
+   */
+  ticketRevenueCents: number | null;
   refundRows: { label: string; value: string }[];
   refundMode: "full" | "simple" | "count";
   scopedNote: string | null;
@@ -365,6 +372,24 @@ export type ReportView = {
 
 function money(cents: number): string {
   return formatMoney(cents);
+}
+
+/** Soma o valor dos ingressos no recorte. Sem sessão detalhada, usa o total do papel. */
+function ticketRevenueOf(input: {
+  money: MoneyAudience;
+  scoped: boolean;
+  blocks: readonly { moneyCents: number | null }[];
+  organizerCents: number | null;
+  adminCents: number | null;
+}): number | null {
+  if (input.money === "none") return null;
+  if (!input.scoped) {
+    if (input.money === "simple" && input.organizerCents !== null) return input.organizerCents;
+    if (input.money === "full" && input.adminCents !== null) return input.adminCents;
+  }
+  const known = input.blocks.filter((block) => block.moneyCents !== null);
+  if (known.length > 0) return known.reduce((total, block) => total + (block.moneyCents ?? 0), 0);
+  return null;
 }
 
 function sumSessions(sessions: readonly ReportSession[]): ReportSession {
@@ -536,15 +561,15 @@ export function buildReportView(input: {
   }
   if (organizer) {
     cards.push({
-      label: "O cliente pagou",
-      value: money(organizer.clientPaidCents),
-      hint: "ingressos + taxa de serviço, já sem estornos",
+      label: "Ingressos vendidos",
+      value: money(organizer.ticketsSoldCents),
+      hint: "o que os clientes pagaram pelos ingressos, antes dos estornos",
       accent: "money",
     });
     cards.push({
       label: "Você recebe",
       value: money(organizer.youReceiveCents),
-      hint: "valor dos ingressos, sem desconto de taxa",
+      hint: "valor dos ingressos vendidos no site",
       accent: "good",
     });
   }
@@ -592,6 +617,7 @@ export function buildReportView(input: {
       training: session.training,
       segments,
       moneyLabel: cents !== undefined && input.money !== "none" ? money(cents) : null,
+      moneyCents: cents !== undefined && input.money !== "none" ? cents : null,
       pendingLabel: pendingOrders > 0 ? `${pendingOrders} pendente${pendingOrders === 1 ? "" : "s"}` : null,
     };
   });
@@ -662,8 +688,6 @@ export function buildReportView(input: {
         { label: "Ingressos vendidos", value: money(organizer.ticketsSoldCents), emphasis: false },
         { label: `Estornos (${organizer.refundedOrders} ${organizer.refundedOrders === 1 ? "pedido" : "pedidos"})`, value: `− ${money(organizer.refundedCents)}`, emphasis: false },
         { label: "Você recebe", value: money(organizer.youReceiveCents), emphasis: true },
-        { label: "Taxa de serviço (paga pelo cliente)", value: money(organizer.serviceFeeCents), emphasis: false },
-        { label: "O cliente pagou", value: money(organizer.clientPaidCents), emphasis: true },
       ]
     : [];
 
@@ -720,7 +744,7 @@ export function buildReportView(input: {
       ? buildManualView({
           manual: input.manual,
           allowAccount: input.money === "full",
-          platformCents: closed ? closed.clientPaidCents : organizer ? organizer.clientPaidCents : null,
+          platformCents: closed ? closed.clientPaidCents : organizer ? organizer.youReceiveCents : null,
           sessionLabels: input.sessionLabels,
         })
       : null;
@@ -767,12 +791,19 @@ export function buildReportView(input: {
     financeCloses,
     simpleLines,
     simpleNote: organizer
-      ? "A taxa de serviço não sai da sua parte. O repasse é por PIX em até 5 dias úteis depois do evento."
+      ? "Este é o valor dos ingressos vendidos no site. O repasse é por PIX em até 5 dias úteis depois do evento."
       : null,
+    ticketRevenueCents: ticketRevenueOf({
+      money: input.money,
+      scoped,
+      blocks,
+      organizerCents: organizer?.youReceiveCents ?? null,
+      adminCents: closed?.organizerCents ?? null,
+    }),
     refundRows,
     refundMode: admin ? "full" : organizer ? "simple" : "count",
     scopedNote: scoped
-      ? "Lotação, portaria e pendentes são desta sessão. O dinheiro do evento continua o total."
+      ? "O fechamento, a lotação e a portaria são desta sessão. O financeiro detalhado continua o do evento inteiro."
       : null,
     manual: manualView,
   };

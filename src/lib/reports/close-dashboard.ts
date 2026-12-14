@@ -1,0 +1,508 @@
+/**
+ * Fechamento visual do evento. Só reorganiza o que o relatório já liberou
+ * para o papel: não busca dado novo e não devolve conta, e-mail, telefone ou token.
+ */
+
+import { BUCKET_COLOR, type ReportBucket } from "@/lib/domain/event-report";
+import { formatMoney } from "@/lib/domain/service-fee";
+import type { ManualKind, ManualRowView } from "@/lib/reports/manual-entries";
+import type { ReportView } from "@/lib/reports/model";
+import type { WrappedPayload, WrappedRole } from "@/lib/reports/wrapped";
+
+export type CloseAudience = "admin" | "organizer" | "staff";
+
+export type CloseKpi = {
+  id: string;
+  label: string;
+  value: string;
+  hint: string | null;
+  tone: "default" | "money" | "good" | "accent";
+};
+
+export type CloseBar = {
+  label: string;
+  value: number;
+  display: string;
+  color: string;
+};
+
+export type CloseGauge = {
+  id: string;
+  label: string;
+  occupied: number;
+  capacity: number;
+  percent: number;
+  cancelled: boolean;
+};
+
+export type OffPlatformMethod = "maquininha" | "pix" | "outro";
+
+export type ClosePayment = {
+  firstName: string;
+  detail: string;
+  amount: string;
+  method: OffPlatformMethod;
+  methodLabel: string;
+};
+
+export type CloseInsight = {
+  title: string;
+  items: string[];
+};
+
+export type CloseModel = {
+  audience: CloseAudience;
+  scoped: boolean;
+  kpis: CloseKpi[];
+  channelTitle: string | null;
+  channel: CloseBar[];
+  sessionTitle: string;
+  sessionHint: string;
+  sessions: CloseBar[];
+  typeTitle: string;
+  typeHint: string;
+  types: CloseBar[];
+  gauges: CloseGauge[];
+  showOffPlatform: boolean;
+  payments: ClosePayment[];
+  paymentTotal: string | null;
+  offPlatformNote: string | null;
+  insights: CloseInsight[];
+};
+
+const METHOD_LABEL: Record<OffPlatformMethod, string> = {
+  maquininha: "Maquininha",
+  pix: "Pix em outra conta",
+  outro: "Outro",
+};
+
+const SITE_TYPES: ReportBucket[] = ["inteira", "meia", "casadinha", "familia", "bonus"];
+
+const NAME_SKIP = new Set([
+  "inteira",
+  "inteiras",
+  "meia",
+  "meias",
+  "casadinha",
+  "casadinhas",
+  "familia",
+  "família",
+  "bonus",
+  "bônus",
+  "cortesia",
+  "cortesias",
+  "pix",
+  "maquininha",
+  "maquina",
+  "máquina",
+  "porta",
+  "vendida",
+  "vendido",
+  "vendidas",
+  "vendidos",
+  "venda",
+  "ingresso",
+  "ingressos",
+  "fora",
+  "diferenca",
+  "diferença",
+  "correcao",
+  "correção",
+  "conta",
+  "pagamento",
+  "cartao",
+  "cartão",
+  "nome",
+  "nao",
+  "não",
+  "informado",
+  "informada",
+  "cliente",
+  "pessoa",
+  "para",
+  "filho",
+  "filha",
+  "com",
+  "sem",
+  "site",
+  "pessoal",
+  "outra",
+  "outro",
+  "credito",
+  "crédito",
+  "debito",
+  "débito",
+  "uma",
+  "uns",
+  "umas",
+  "da",
+  "de",
+  "do",
+  "dos",
+  "das",
+  "em",
+  "na",
+  "no",
+  "nas",
+  "nos",
+  "sessao",
+  "sessão",
+  "hora",
+  "horas",
+  "reais",
+  "valor",
+  "pago",
+  "paga",
+  "pagou",
+  "stone",
+  "cielo",
+  "pagseguro",
+  "point",
+  "ton",
+]);
+
+type OffKind = "inteira" | "meia" | "casadinha" | "bonus" | "diferenca" | "ajuste";
+
+const OFF_LABEL: Record<OffKind, string> = {
+  inteira: "Inteira",
+  meia: "Meia-entrada",
+  casadinha: "Casadinha",
+  bonus: "Bônus",
+  diferenca: "Diferença de meia",
+  ajuste: "Correção",
+};
+
+function scrub(value: string): string {
+  return value
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, " ")
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, " ")
+    .replace(/(?:\+?\d[\d\s().-]{8,}\d)/g, " ")
+    .replace(/\b[A-Za-z0-9+/=]{24,}\b/g, " ")
+    .replace(/\b(?:public_token|qrcode|qr)\b/gi, " ");
+}
+
+/** Primeiro nome, ou "Pessoa" quando a descrição não tem um nome utilizável. */
+export function firstNameOnly(description: string): string {
+  const words = scrub(description).match(/[A-Za-zÀ-ÿ]{2,}/g) ?? [];
+  for (const word of words) {
+    if (NAME_SKIP.has(word.toLocaleLowerCase("pt-BR"))) continue;
+    const lower = word.toLocaleLowerCase("pt-BR");
+    return lower.charAt(0).toLocaleUpperCase("pt-BR") + lower.slice(1);
+  }
+  return "Pessoa";
+}
+
+function offKind(kind: ManualKind, description: string): OffKind {
+  if (kind === "correcao") return "ajuste";
+  if (kind === "diferenca_meia") return "diferenca";
+  if (kind === "inteira_fora") return "inteira";
+  const text = description.toLocaleLowerCase("pt-BR");
+  if (/\binteiras?\b/.test(text)) return "inteira";
+  if (/casadinhas?/.test(text)) return "casadinha";
+  if (/b[oô]nus|cortesias?/.test(text)) return "bonus";
+  return "meia";
+}
+
+function ticketUnits(description: string, kind: OffKind): number {
+  if (kind === "diferenca" || kind === "ajuste") return 0;
+  const typed = description.match(/\b(\d{1,2})\s+(?:inteiras?|meias?|casadinhas?|b[oô]nus|cortesias?)\b/i);
+  const leading = /^\s*(\d{1,2})\b/.exec(description.trim());
+  const raw = typed?.[1] ?? leading?.[1];
+  if (!raw) return 1;
+  const count = Number(raw);
+  return count >= 1 && count <= 30 ? count : 1;
+}
+
+function methodOf(text: string): OffPlatformMethod {
+  const normalized = text.toLocaleLowerCase("pt-BR");
+  if (/maquininha|m[aá]quina|\bstone\b|\bcielo\b|pagseguro|\bton\b|point/.test(normalized)) return "maquininha";
+  if (/\bpix\b/.test(normalized)) return "pix";
+  return "outro";
+}
+
+function signedMoney(cents: number): string {
+  return cents < 0 ? `− ${formatMoney(Math.abs(cents))}` : formatMoney(cents);
+}
+
+function kpi(
+  id: string,
+  label: string,
+  value: string,
+  hint: string | null,
+  tone: CloseKpi["tone"],
+): CloseKpi {
+  return { id, label, value, hint, tone };
+}
+
+function people(view: ReportView, key: ReportBucket): number {
+  return view.types.find((type) => type.key === key)?.people ?? 0;
+}
+
+function scopedRows(view: ReportView): ManualRowView[] {
+  if (!view.manual || view.money === "none") return [];
+  if (!view.scopedNote) return view.manual.rows;
+  const ids = new Set(view.sessions.map((session) => session.id));
+  return view.manual.rows.filter((row) => row.sessionId !== null && ids.has(row.sessionId));
+}
+
+function take(items: string[], limit = 3): string[] {
+  return items.slice(0, limit);
+}
+
+export function checkInPercent(present: number, valid: number): number {
+  if (valid <= 0 || present <= 0) return 0;
+  return Math.round((Math.min(present, valid) / valid) * 100);
+}
+
+export function buildCloseModel(view: ReportView): CloseModel {
+  const audience: CloseAudience = view.money === "full" ? "admin" : view.money === "simple" ? "organizer" : "staff";
+  const showMoney = audience !== "staff";
+  const rows = scopedRows(view);
+  const showOffPlatform = showMoney && view.manual !== null;
+  const siteCents = showMoney ? view.ticketRevenueCents : null;
+  let offCents = 0;
+  let offTickets = 0;
+  let offBonus = 0;
+  let reclassified = 0;
+  const payments: ClosePayment[] = [];
+
+  if (showOffPlatform) {
+    for (const row of rows) {
+      offCents += row.amountCents;
+      const kind = offKind(row.kind, row.description);
+      const units = ticketUnits(row.description, kind);
+      if (kind === "bonus") offBonus += units;
+      else offTickets += units;
+      if (row.kind === "meia_fora" && kind === "inteira") reclassified += 1;
+      const method = methodOf(`${row.description} ${row.note ?? ""} ${row.account ?? ""}`);
+      payments.push({
+        firstName: firstNameOnly(row.description),
+        detail: `${OFF_LABEL[kind]} · ${row.sessionLabel}`,
+        amount: signedMoney(row.amountCents),
+        method,
+        methodLabel: METHOD_LABEL[method],
+      });
+    }
+  }
+
+  const siteSold = (["inteira", "meia", "casadinha", "familia"] as const).reduce((total, key) => total + people(view, key), 0);
+  const siteBonus = people(view, "bonus");
+  const sold = showOffPlatform ? siteSold + offTickets : siteSold;
+  const bonus = showOffPlatform ? siteBonus + offBonus : siteBonus;
+  const occupied = view.sessions.reduce((total, session) => total + session.occupied, 0);
+  const capacity = view.sessions.reduce((total, session) => total + session.capacity, 0);
+  const occupancy = capacity > 0 ? Math.round((occupied / capacity) * 100) : 0;
+  const scopeHint = view.scopedNote ? "Nesta sessão." : "No evento inteiro.";
+  const totalCents = showMoney ? (siteCents ?? 0) + offCents : null;
+
+  const kpis: CloseKpi[] = [];
+  if (showMoney && totalCents !== null) {
+    kpis.push(
+      kpi(
+        "total",
+        "Total dos ingressos",
+        signedMoney(totalCents),
+        audience === "admin" ? "No site e fora da plataforma, sem a taxa." : "Ingressos no site e o que entrou fora.",
+        "money",
+      ),
+      kpi(
+        "site",
+        "Receita no site",
+        siteCents === null ? "—" : signedMoney(siteCents),
+        "Valor dos ingressos no site, já sem estornos.",
+        "good",
+      ),
+    );
+    if (showOffPlatform) {
+      kpis.push(kpi("fora", "Receita fora da plataforma", signedMoney(offCents), "Não entra no repasse do site.", "accent"));
+    }
+  }
+  kpis.push(
+    kpi("vendidos", "Ingressos vendidos", String(sold), showOffPlatform ? "No site e fora, sem bônus." : "No site, sem bônus.", "default"),
+    kpi("bonus", "Bônus e cortesias", String(bonus), "Ocupam lugar e não geram pagamento.", "accent"),
+    kpi("presentes", "Presentes", `${view.doorPresent} de ${view.doorExpected}`, scopeHint, "default"),
+    kpi("comparecimento", "Comparecimento", `${view.doorPercent}%`, "Dos ingressos válidos que já entraram.", "good"),
+  );
+  if (audience === "staff") {
+    kpis.push(kpi("lotacao", "Lotação", capacity > 0 ? `${occupied} / ${capacity}` : "—", capacity > 0 ? `${occupancy}% dos lugares` : "Sem capacidade neste recorte.", "default"));
+  }
+  if (audience === "admin" && view.split) {
+    const gross = view.split.netCents + view.split.providerCents;
+    kpis.push(
+      kpi("cliente", "O cliente pagou", view.split.client, "Do evento inteiro, já com a taxa e sem estornos.", "money"),
+      kpi("taxa", "Taxa de serviço", formatMoney(gross), "Bruta, do evento inteiro.", "default"),
+      kpi("tarifa", "Tarifa do provedor", view.split.provider, "Do evento inteiro. Não sai da parte do organizador.", "default"),
+      kpi("liquida", "Taxa líquida", view.split.net, view.split.provisional ? "Provisória: ainda falta tarifa." : "Taxa bruta menos a tarifa.", "good"),
+    );
+  }
+
+  const channel: CloseBar[] = [];
+  if (showMoney && ((siteCents ?? 0) !== 0 || (showOffPlatform && offCents !== 0))) {
+    channel.push({
+      label: "No site",
+      value: Math.max(siteCents ?? 0, 0),
+      display: siteCents === null ? "—" : signedMoney(siteCents),
+      color: "#4080FC",
+    });
+    if (showOffPlatform) {
+      channel.push({
+        label: "Fora da plataforma",
+        value: Math.max(offCents, 0),
+        display: signedMoney(offCents),
+        color: "#FFBD38",
+      });
+    }
+  }
+
+  const sessions = view.sessions.map((session) => ({
+    label: session.cancelled ? `${session.title} (cancelada)` : session.title,
+    value: showMoney ? Math.max(session.moneyCents ?? 0, 0) : session.occupied,
+    display: showMoney ? (session.moneyCents === null ? "—" : signedMoney(session.moneyCents)) : String(session.occupied),
+    color: session.cancelled ? "#A1A1AA" : "#4080FC",
+  }));
+
+  const types = SITE_TYPES.filter((key) => people(view, key) > 0).map((key) => {
+    const type = view.types.find((item) => item.key === key);
+    return {
+      label: type?.label ?? key,
+      value: type?.people ?? 0,
+      display: String(type?.people ?? 0),
+      color: BUCKET_COLOR[key],
+    };
+  });
+
+  const training = view.sessions.reduce((total, session) => total + session.training, 0);
+  const worked: string[] = [];
+  const improve: string[] = [];
+  const suggestions: string[] = [];
+  if (view.doorExpected > 0 && view.doorPercent >= 75) {
+    worked.push(`O comparecimento ficou em ${view.doorPercent}% dos ingressos válidos.`);
+  }
+  if (capacity > 0 && occupancy >= 70) {
+    worked.push(`A lotação chegou a ${occupancy}% dos lugares.`);
+  }
+  if (showMoney && (siteCents ?? 0) > 0 && offCents <= (siteCents ?? 0)) {
+    worked.push("A maior parte do valor dos ingressos passou pelo site.");
+  }
+  if (worked.length === 0) {
+    worked.push("O fechamento reúne os números do relatório, sem identificar quem comprou.");
+  }
+  if (view.doorExpected > 0 && view.doorPercent < 60) {
+    improve.push("Muita gente com ingresso não passou na portaria.");
+  }
+  if (capacity > 0 && occupancy < 50) {
+    improve.push("Sobrou lugar. A próxima edição pode ajustar a divulgação ou a capacidade.");
+  }
+  if (showMoney && offCents > 0 && (siteCents ?? 0) > 0 && offCents > (siteCents ?? 0) / 2) {
+    improve.push("Uma parte grande do valor entrou fora do site.");
+  }
+  if (view.meiaRefused > 0) {
+    improve.push("Houve meia-entrada recusada na conferência.");
+  }
+  if (improve.length === 0) {
+    improve.push("Nada urgente neste recorte. Vale guardar estes números para a próxima edição.");
+  }
+  if (showOffPlatform && reclassified > 0) {
+    suggestions.push("Nas próximas vendas de inteira fora do site, use o tipo Inteira vendida fora.");
+  }
+  if (view.doorExpected > 0 && view.doorPercent < 80) {
+    suggestions.push("No dia, um lembrete para quem comprou ajuda o comparecimento.");
+  }
+  if (capacity > 0 && occupancy >= 90) {
+    suggestions.push("A casa encheu. Na próxima, vale abrir outra sessão ou revisar a capacidade.");
+  }
+  suggestions.push("Quando abrir a próxima data, compartilhe de novo o link do evento.");
+
+  return {
+    audience,
+    scoped: Boolean(view.scopedNote),
+    kpis,
+    channelTitle: showMoney ? "Receita por canal" : null,
+    channel,
+    sessionTitle: showMoney ? "Receita por sessão" : "Ingressos por sessão",
+    sessionHint: showMoney ? "Valor dos ingressos no site." : "Quem ocupa lugar. Capacitação fica de fora.",
+    sessions,
+    typeTitle: "Ingressos do site por tipo",
+    typeHint: training > 0 ? "Capacitação não entra aqui e não ocupa lugar." : "Pessoas. Casadinha conta cada pessoa.",
+    types,
+    gauges: view.sessions.map((session) => ({
+      id: session.id,
+      label: session.cancelled ? `${session.title} (cancelada)` : session.title,
+      occupied: session.occupied,
+      capacity: session.capacity,
+      percent: session.percent,
+      cancelled: session.cancelled,
+    })),
+    showOffPlatform,
+    payments,
+    paymentTotal: showOffPlatform ? signedMoney(offCents) : null,
+    offPlatformNote:
+      showOffPlatform && reclassified > 0
+        ? reclassified === 1
+          ? "1 inteira fora do site estava lançada como meia. O fechamento conta como inteira."
+          : `${reclassified} inteiras fora do site estavam lançadas como meia. O fechamento conta como inteira.`
+        : null,
+    insights: [
+      { title: "O que funcionou", items: take(worked) },
+      { title: "O que melhorar", items: take(improve) },
+      { title: "Sugestões", items: take(suggestions) },
+    ],
+  };
+}
+
+export type WrappedClose = {
+  title: string;
+  intro: string;
+  lines: { label: string; value: string }[];
+  checkInPercent: number;
+  note: string;
+  buttonLabel: string;
+};
+
+/** Resumo do e-mail. O organizador não recebe taxa, tarifa nem o total que inclui a taxa. */
+export function buildWrappedClose(role: WrappedRole, payload: WrappedPayload): WrappedClose {
+  const rate = checkInPercent(payload.present, payload.ticketsValid);
+  const peopleLine = `${payload.present} de ${payload.ticketsValid}`;
+  const refund =
+    payload.refundedOrders > 0
+      ? payload.refundedOrders === 1
+        ? "1 pedido estornado"
+        : `${payload.refundedOrders} pedidos estornados`
+      : null;
+  if (role === "organizador") {
+    const lines = [
+      { label: "Você recebe", value: formatMoney(payload.organizerCents) },
+      { label: "Ingressos válidos", value: String(payload.ticketsValid) },
+      { label: "Presentes", value: peopleLine },
+      { label: "Comparecimento", value: `${rate}%` },
+    ];
+    if (refund) lines.push({ label: "Estornos", value: refund });
+    return {
+      title: `Retrospectiva: ${payload.eventName}`,
+      intro: `O evento chegou ao fim. Este é o resumo dos ingressos, com os mesmos números do fechamento.`,
+      lines,
+      checkInPercent: rate,
+      note: "O fechamento completo está no site e só abre com o seu login. O repasse é por PIX em até 5 dias úteis depois do evento. O que entrou fora do site também está lá.",
+      buttonLabel: "Ver a retrospectiva",
+    };
+  }
+  const lines = [
+    { label: "O cliente pagou", value: formatMoney(payload.clientPaidCents) },
+    { label: "Organizador", value: formatMoney(payload.organizerCents) },
+    { label: "Taxa de serviço bruta", value: formatMoney(payload.serviceFeeCents) },
+    { label: "Tarifa do provedor", value: formatMoney(payload.providerFeeCents) },
+    { label: "Taxa líquida", value: formatMoney(payload.netFeeCents) },
+    { label: "Ingressos válidos", value: String(payload.ticketsValid) },
+    { label: "Presentes", value: peopleLine },
+    { label: "Comparecimento", value: `${rate}%` },
+  ];
+  if (refund) lines.push({ label: "Estornos", value: refund });
+  return {
+    title: `Retrospectiva completa: ${payload.eventName}`,
+    intro: `O evento chegou ao fim. Este é o resumo completo, com a tarifa do provedor, nos mesmos números do fechamento.`,
+    lines,
+    checkInPercent: rate,
+    note: "A retrospectiva completa está no painel e só abre com o seu login. O que entrou fora do site está no fechamento.",
+    buttonLabel: "Abrir a retrospectiva no painel",
+  };
+}

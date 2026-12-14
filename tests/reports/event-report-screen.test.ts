@@ -83,7 +83,8 @@ describe("tela do relatório", () => {
       }),
     );
     expect(html).toContain("Você recebe");
-    expect(html).toContain("não sai da sua parte");
+    expect(html).toContain("valor dos ingressos vendidos no site");
+    expect(html).not.toMatch(/taxa de serviço|tarifa do provedor|taxa líquida/i);
     expect(html).toContain("fora da lotação");
     expect(html).not.toMatch(/tarifa do provedor|taxa líquida/i);
     expect(html).not.toMatch(/buyer_|@teste|public_token/i);

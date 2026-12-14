@@ -7,12 +7,13 @@
 
 import { formatMoney } from "@/lib/domain/service-fee";
 
-export const MANUAL_KINDS = ["diferenca_meia", "meia_fora", "correcao"] as const;
+export const MANUAL_KINDS = ["diferenca_meia", "meia_fora", "inteira_fora", "correcao"] as const;
 export type ManualKind = (typeof MANUAL_KINDS)[number];
 
 export const MANUAL_KIND_LABEL: Record<ManualKind, string> = {
   diferenca_meia: "Diferença de meia",
   meia_fora: "Meia vendida fora",
+  inteira_fora: "Inteira vendida fora",
   correcao: "Correção",
 };
 
@@ -91,7 +92,9 @@ export type ManualRowView = {
   id: string;
   index: number;
   description: string;
+  sessionId: string | null;
   sessionLabel: string;
+  kind: ManualKind;
   kindLabel: string;
   amount: string;
   amountCents: number;
@@ -126,7 +129,9 @@ export function buildManualView(input: {
     id: entry.id,
     index: index + 1,
     description: entry.description,
+    sessionId: entry.sessionId,
     sessionLabel: entry.sessionId ? (input.sessionLabels.get(entry.sessionId) ?? "Sessão") : MANUAL_NO_SESSION_LABEL,
+    kind: entry.kind,
     kindLabel: MANUAL_KIND_LABEL[entry.kind],
     amount: formatSigned(entry.amountCents),
     amountCents: entry.amountCents,
@@ -143,8 +148,9 @@ export function buildManualView(input: {
     platformCents: input.platformCents,
     grand: input.platformCents === null ? null : formatMoney(input.platformCents + totalCents),
     grandCents: input.platformCents === null ? null : input.platformCents + totalCents,
-    intro:
-      "Este dinheiro não passou pelo Mercado Pago: foi pago direto, em outra conta. Por isso ele não entra no repasse nem na taxa de serviço. Fica registrado aqui para o fechamento do evento.",
+    intro: input.allowAccount
+      ? "Este dinheiro não passou pelo Mercado Pago: foi pago direto, em outra conta. Por isso ele não entra no repasse nem na taxa de serviço. Fica registrado aqui para o fechamento do evento."
+      : "Este dinheiro foi pago direto, fora do site. Ele entra no fechamento e não altera o repasse dos ingressos vendidos aqui.",
   };
 }
 

@@ -294,7 +294,7 @@ describe("seção no relatório, por papel", () => {
   it("filtrar por sessão não muda o recebido fora (é do evento todo)", () => {
     const view = buildReportView({ money: "full", report, admin, organizer: null, sessionId: S17, sessionLabels: labels, manual: adminManual });
     expect(view.manual?.rows).toHaveLength(6);
-    expect(view.scopedNote).toMatch(/O dinheiro do evento continua o total/);
+    expect(view.scopedNote).toMatch(/financeiro detalhado continua o do evento inteiro/);
   });
 });
 

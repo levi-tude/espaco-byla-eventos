@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 
 import { ArrivalChart, DailyChart, DonutChart, StackedBar } from "@/components/reports/Charts";
+import { CloseDashboard } from "@/components/reports/CloseDashboard";
 import { PrintButton } from "@/components/reports/PrintButton";
 import { Retrospective } from "@/components/reports/Retrospective";
 import { BackLink } from "@/components/ui/BackLink";
 import { ButtonLink } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Notice } from "@/components/ui/Notice";
+import { buildCloseModel } from "@/lib/reports/close-dashboard";
 import type { ReportView } from "@/lib/reports/model";
 
 const cardClass = "rounded-2xl border border-byla-border bg-byla-surface p-4";
@@ -34,11 +36,11 @@ const FULL_REFUND = [
 const SIMPLE_REFUND = [
   {
     title: "Cliente",
-    text: "Recebe o pedido inteiro de volta: ingressos e taxa de serviço.",
+    text: "Recebe o pedido inteiro de volta.",
   },
   {
     title: "A sua parte",
-    text: "Sai só o valor dos ingressos daquele pedido. A taxa de serviço não sai da sua parte.",
+    text: "Sai o valor dos ingressos daquele pedido.",
   },
   {
     title: "Repasse",
@@ -85,13 +87,19 @@ export function EventReportScreen({
   /** Envio da retrospectiva por e-mail (só Admin, inclusive a conta do desenvolvedor). */
   wrappedAction?: ReactNode;
 }) {
+  const close = buildCloseModel(view);
   const splitTotal = view.split
     ? view.split.organizerCents + view.split.netCents + view.split.providerCents
     : 0;
   const splitOk = Boolean(view.split && view.split.organizerCents >= 0 && view.split.netCents >= 0 && view.split.providerCents >= 0 && splitTotal > 0);
 
   return (
-    <main className="report-print mx-auto w-full max-w-6xl px-4 pb-16 pt-2 sm:px-6 sm:pt-4">
+    <main
+      className={cx(
+        "report-print mx-auto w-full max-w-6xl px-4 pt-2 sm:px-6 sm:pt-4",
+        !printMode && sessionLinks.length > 1 ? "pb-28 sm:pb-16" : "pb-16",
+      )}
+    >
       <div className="no-print">
         <BackLink href={backHref}>{backLabel}</BackLink>
       </div>
@@ -117,7 +125,7 @@ export function EventReportScreen({
           </p>
         </div>
         <div className="no-print flex flex-wrap items-center gap-2">
-          {printMode ? null : <Retrospective eventName={eventName} view={view} whenLabel={whenLabel} />}
+          {printMode ? null : <Retrospective model={close} sessionLinks={sessionLinks} />}
           {printMode ? <PrintButton label="Salvar PDF" /> : <ButtonLink href={printHref} variant="secondary">PDF</ButtonLink>}
           <ButtonLink href={csvHref} variant="secondary">
             CSV
@@ -127,7 +135,7 @@ export function EventReportScreen({
       {printMode || !wrappedAction ? null : <div className="no-print mt-4">{wrappedAction}</div>}
 
       {sessionLinks.length > 1 ? (
-        <nav aria-label="Sessão do relatório" className="no-print mt-5 flex flex-wrap gap-2">
+        <nav aria-label="Sessão do relatório" className="no-print mt-5 hidden flex-wrap gap-2 sm:flex">
           {sessionLinks.map((link) => (
             <Link
               aria-current={link.current ? "page" : undefined}
@@ -158,22 +166,8 @@ export function EventReportScreen({
         </p>
       ) : null}
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {view.cards.map((card) => (
-          <article className={cardClass} key={card.label}>
-            <p className="text-xs font-semibold uppercase tracking-wide text-byla-muted">{card.label}</p>
-            <p
-              className={cx(
-                "mt-2 text-3xl font-semibold tabular-nums",
-                card.accent === "good" && "text-byla-success",
-                card.accent === "money" && "text-foreground",
-              )}
-            >
-              {card.value}
-            </p>
-            {card.hint ? <p className="mt-1 text-sm text-byla-muted">{card.hint}</p> : null}
-          </article>
-        ))}
+      <div className="mt-6">
+        <CloseDashboard model={close} sessionLinks={printMode ? [] : sessionLinks} stickySessions={!printMode} />
       </div>
 
       <div className="mt-4 grid gap-4">
@@ -316,7 +310,9 @@ export function EventReportScreen({
               {view.manual.platform !== null && view.manual.grand !== null ? (
                 <>
                   <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-byla-border py-2">
-                    <dt className="text-byla-muted">Recebido na plataforma (Mercado Pago)</dt>
+                    <dt className="text-byla-muted">
+                      {view.money === "full" ? "Recebido na plataforma (Mercado Pago)" : "Recebido no site"}
+                    </dt>
                     <dd className="tabular-nums">{view.manual.platform}</dd>
                   </div>
                   <div className="flex flex-wrap items-baseline justify-between gap-3 py-2">
@@ -327,8 +323,9 @@ export function EventReportScreen({
               ) : null}
             </dl>
             <p className="mt-1 text-sm text-byla-muted">
-              Total geral = recebido na plataforma + recebido fora dela. Só o total geral junta os dois; o repasse e a
-              taxa de serviço usam apenas o que passou pela plataforma.
+              {view.money === "full"
+                ? "Total geral = recebido na plataforma + recebido fora dela. Só o total geral junta os dois; o repasse e a taxa de serviço usam apenas o que passou pela plataforma."
+                : "Total geral = ingressos vendidos no site + o que entrou fora. O repasse dos ingressos do site não muda com o que entrou fora."}
             </p>
             {printMode ? null : manualAction}
           </Section>
