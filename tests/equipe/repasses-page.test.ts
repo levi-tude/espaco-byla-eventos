@@ -2,8 +2,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+const pageMocks = vi.hoisted(() => ({
+  getFinanceAccess: vi.fn(),
+  loadOverview: vi.fn(),
+}));
+
 vi.mock("@/app/equipe/repasses/actions", () => ({
   loadPayoutDetails: vi.fn(),
+  loadPayoutPixKey: vi.fn(),
   markOrganizerPaid: vi.fn(),
   addOrganizerAdjustment: vi.fn(),
   markRefundReceived: vi.fn(),
@@ -11,10 +17,21 @@ vi.mock("@/app/equipe/repasses/actions", () => ({
   setManualFee: vi.fn(),
   setEventFeeTotal: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/finance-admin", () => ({ getFinanceAccess: pageMocks.getFinanceAccess }));
+vi.mock("@/lib/organizer/load-finance", () => ({ loadPayoutsOverview: pageMocks.loadOverview }));
 
+import { OrganizerPixKeyDialog } from "@/components/equipe/OrganizerPayoutDialog";
 import { EventOrganizerPayout } from "@/components/equipe/EventOrganizerPayout";
-import { type OrganizerEventFinance, overviewSituation, type PayoutsOverviewEvent } from "@/lib/organizer/finance";
+import type { PayoutDetails } from "@/app/equipe/repasses/actions";
+import RepassesPage from "@/app/equipe/repasses/page";
+import { type OrganizerEventFinance, overviewSituation, PIX_RECENT_CHANGE_WARNING, type PayoutsOverview, type PayoutsOverviewEvent } from "@/lib/organizer/finance";
 
 const finance = (o: Partial<OrganizerEventFinance> = {}): OrganizerEventFinance => ({
   viewer: "admin",
@@ -72,11 +89,35 @@ describe("bloco Organizador na página do evento", () => {
     expect(text).not.toContain("Lançar tarifa do extrato");
   });
 
-  it("conta do desenvolvedor só vê", () => {
+  it("conta do desenvolvedor vê a chave e não registra", () => {
     const text = html(finance(), false);
     expect(text).toContain("A pagar até 30/10");
+    expect(text).toContain("Ver chave PIX");
     expect(text).not.toContain("Marcar repasse");
     expect(text).not.toContain("Lançar ajuste");
+    expect(text).not.toContain("Registrar repasse");
+  });
+
+  it("troca pendente esconde a chave também para o desenvolvedor", () => {
+    const text = html(finance({ pix: { ...finance().pix, changePending: true } }), false);
+    expect(text).toContain("Troca de chave PIX aguardando decisão");
+    expect(text).not.toContain("Ver chave PIX");
+  });
+
+  it("aviso de chave recente continua visível para o desenvolvedor", () => {
+    const text = html(finance({ team: { organizerId: "o1", releaseUntil: null, pixChangedRecently: true } }), false);
+    expect(text).toContain(PIX_RECENT_CHANGE_WARNING);
+    expect(text).toContain("Ver chave PIX");
+  });
+
+  it("Admin do Espaço não ganha o botão de só leitura", () => {
+    expect(html(finance(), true)).not.toContain("Ver chave PIX");
+  });
+
+  it("evento em andamento não mostra a chave ao desenvolvedor", () => {
+    const text = html(finance({ today: "2026-10-20" }), false);
+    expect(text).not.toContain("Ver chave PIX");
+    expect(text).not.toContain("Marcar repasse");
   });
 
   it("troca de chave pendente esconde o botão de repasse", () => {
@@ -112,6 +153,139 @@ describe("bloco Organizador na página do evento", () => {
     const text = html(finance());
     expect(text).not.toContain("52998224725");
     expect(text).not.toContain("@exemplo.com");
+  });
+});
+
+const PIX_KEY = "52998224725";
+
+function payoutDetails(o: Partial<PayoutDetails> = {}): PayoutDetails {
+  return {
+    pixKeyType: "cpf",
+    pixKey: PIX_KEY,
+    holderName: "Titular Teste",
+    holderDocument: PIX_KEY,
+    expectedAmountCents: 45000,
+    kind: "repasse",
+    balanceCents: 45000,
+    pendingFeeOrders: 0,
+    discounts: [],
+    releaseUntil: null,
+    pixChangedRecently: false,
+    ...o,
+  };
+}
+
+const dialogText = (details: PayoutDetails) =>
+  renderToStaticMarkup(
+    createElement(OrganizerPixKeyDialog, {
+      details,
+      eventId: "e1",
+      eventName: "Show",
+      onClose: () => undefined,
+    }),
+  ).replace(/\u00a0/g, " ");
+
+describe("diálogo Ver chave PIX", () => {
+  it("mostra tipo, chave, titular e cópia, sem registrar", () => {
+    const text = dialogText(payoutDetails());
+    expect(text).toContain("CPF");
+    expect(text).toContain(PIX_KEY);
+    expect(text).toContain("Titular: Titular Teste");
+    expect(text).toContain("Copiar chave");
+    expect(text).toContain("Fechar");
+    expect(text).toContain("Esta tela não registra o repasse.");
+    expect(text).not.toContain("Registrar repasse");
+    expect(text).not.toContain("Registrar acerto");
+    expect(text).not.toContain("Confirmo que o PIX");
+    expect(text).not.toContain("Data do PIX");
+  });
+
+  it("chave recente mantém o aviso do titular", () => {
+    expect(dialogText(payoutDetails({ pixChangedRecently: true }))).toContain(PIX_RECENT_CHANGE_WARNING);
+  });
+
+  it("acerto sem PIX não mostra a chave", () => {
+    const text = dialogText(payoutDetails({ kind: "compensacao", expectedAmountCents: 0 }));
+    expect(text).toContain("não há PIX a fazer");
+    expect(text).not.toContain(PIX_KEY);
+    expect(text).not.toContain("Copiar chave");
+  });
+
+  it("sem chave cadastrada não oferece cópia", () => {
+    const text = dialogText(payoutDetails({ pixKey: null, pixKeyType: null, holderName: null, holderDocument: null }));
+    expect(text).toContain("O organizador não tem chave PIX cadastrada.");
+    expect(text).not.toContain("Copiar chave");
+    expect(text).not.toContain(PIX_KEY);
+  });
+});
+
+function overviewEvent(o: Partial<PayoutsOverviewEvent> = {}): PayoutsOverviewEvent {
+  return {
+    eventId: "e1",
+    eventName: "Show",
+    organizerId: "o1",
+    organizerPublicName: "Produtora",
+    organizerStatus: "ativo",
+    startDate: "2026-10-24",
+    dueDate: "2026-10-30",
+    soldCents: 50000,
+    soldOrders: 10,
+    refundedCents: 0,
+    refundedOrders: 0,
+    contestedCents: 0,
+    contestedOrders: 0,
+    bankFeeCents: 0,
+    pendingFeeOrders: 0,
+    pendingCents: 0,
+    shareCents: 45000,
+    paidOutCents: 0,
+    balanceCents: 45000,
+    decisionOrders: 0,
+    serviceFeeCents: 0,
+    status: "a_pagar",
+    lastPayoutAt: null,
+    flag: null,
+    pixChangePending: false,
+    ...o,
+  };
+}
+
+function overview(event: PayoutsOverviewEvent): PayoutsOverview {
+  return { today: "2026-10-26", calendarUntil: 2030, events: [event], organizersOwing: [], payouts: [] };
+}
+
+const pageText = async (developer: boolean, event: PayoutsOverviewEvent = overviewEvent()) => {
+  pageMocks.getFinanceAccess.mockResolvedValue({
+    userId: "00000000-0000-4000-8000-0000000000ff",
+    isDeveloper: developer,
+  });
+  pageMocks.loadOverview.mockResolvedValue(overview(event));
+  const html = renderToStaticMarkup(
+    await RepassesPage({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }),
+  );
+  return html.replace(/\u00a0/g, " ").replace(/<[^>]+>/g, "|");
+};
+
+describe("página de repasses", () => {
+  it("desenvolvedor vê a chave do evento a pagar e não registra", async () => {
+    const text = await pageText(true);
+    expect(text).toContain("Ver chave PIX");
+    expect(text).toContain("dá para ver a chave PIX");
+    expect(text).not.toContain("Marcar repasse");
+    expect(text).not.toContain("Lançar ajuste");
+    expect(text).not.toContain(PIX_KEY);
+  });
+
+  it("troca pendente esconde a chave na lista", async () => {
+    const text = await pageText(true, overviewEvent({ pixChangePending: true }));
+    expect(text).toContain("Troca de chave PIX aguardando decisão");
+    expect(text).not.toContain("Ver chave PIX");
+  });
+
+  it("Admin registra e não usa o botão de só leitura", async () => {
+    const text = await pageText(false);
+    expect(text).toContain("Marcar repasse");
+    expect(text).not.toContain("Ver chave PIX");
   });
 });
 

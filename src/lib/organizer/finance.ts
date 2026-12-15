@@ -5,6 +5,10 @@
 
 import { formatMoney } from "@/lib/domain/service-fee";
 
+/** Aviso da equipe quando a chave PIX do organizador mudou nos últimos 30 dias. */
+export const PIX_RECENT_CHANGE_WARNING =
+  "A chave PIX do organizador mudou há pouco. Confira o titular antes de pagar.";
+
 export type FinanceViewer = "dono" | "admin" | "admin_dev";
 export type PayoutKind = "repasse" | "compensacao" | "ajuste" | "devolucao";
 

@@ -2,12 +2,12 @@ import Link from "next/link";
 
 import { ManualFeeButton } from "@/components/equipe/ManualFeeButton";
 import { OrganizerAdjustmentButton } from "@/components/equipe/OrganizerAdjustmentButton";
-import { OrganizerPayoutButton } from "@/components/equipe/OrganizerPayoutDialog";
+import { OrganizerPayoutButton, OrganizerPixKeyButton } from "@/components/equipe/OrganizerPayoutDialog";
 import { PayoutSituationBadge } from "@/components/equipe/PayoutSituationBadge";
 import { cx } from "@/components/ui/cx";
 import { Notice } from "@/components/ui/Notice";
 import { formatMoney } from "@/lib/domain/service-fee";
-import { type OrganizerEventFinance, payoutSituation } from "@/lib/organizer/finance";
+import { type OrganizerEventFinance, PIX_RECENT_CHANGE_WARNING, payoutSituation } from "@/lib/organizer/finance";
 
 type Props = {
   id: string;
@@ -39,8 +39,9 @@ export function EventOrganizerPayout({ id, className, eventName, finance, canWri
 
   const situation = payoutSituation(finance);
   const ended = situation.kind !== "andamento";
-  const canPay =
-    canWrite && !finance.pix.changePending && (situation.kind === "a_pagar" || situation.kind === "atrasado");
+  const payable = situation.kind === "a_pagar" || situation.kind === "atrasado";
+  const canPay = canWrite && !finance.pix.changePending && payable;
+  const canViewPix = !canWrite && !finance.pix.changePending && payable;
   const rows = [
     { label: "Parte do organizador", value: formatMoney(finance.shareCents) },
     { label: "Tarifa do banco (sai da taxa de serviço)", value: formatMoney(finance.bankFeeCents) },
@@ -72,7 +73,7 @@ export function EventOrganizerPayout({ id, className, eventName, finance, canWri
         </Notice>
       ) : finance.team?.pixChangedRecently ? (
         <Notice live={false} tone="warning">
-          A chave PIX do organizador mudou há pouco. Confira o titular antes de pagar.
+          {PIX_RECENT_CHANGE_WARNING}
         </Notice>
       ) : null}
       {finance.pendingFeeOrders > 0 && ended ? (
@@ -81,11 +82,12 @@ export function EventOrganizerPayout({ id, className, eventName, finance, canWri
           {finance.pendingFeeOrders === 1 ? "pedido" : "pedidos"}. Isso não muda a parte do organizador.
         </p>
       ) : null}
-      {canWrite && ended ? (
+      {ended && (canWrite || canViewPix) ? (
         <div className="grid gap-2 sm:grid-cols-2">
           {canPay ? <OrganizerPayoutButton eventId={finance.eventId} eventName={eventName} today={finance.today} /> : null}
-          {finance.pendingFeeOrders > 0 ? <ManualFeeButton eventId={finance.eventId} /> : null}
-          <OrganizerAdjustmentButton eventId={finance.eventId} />
+          {canViewPix ? <OrganizerPixKeyButton eventId={finance.eventId} eventName={eventName} /> : null}
+          {canWrite && finance.pendingFeeOrders > 0 ? <ManualFeeButton eventId={finance.eventId} /> : null}
+          {canWrite ? <OrganizerAdjustmentButton eventId={finance.eventId} /> : null}
         </div>
       ) : null}
       <Link className={linkClass} href="/equipe/repasses">
