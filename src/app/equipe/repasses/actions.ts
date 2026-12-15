@@ -71,6 +71,8 @@ export type PayoutDetails = {
   pendingFeeOrders: number;
   discounts: { eventId: string; eventName: string; cents: number }[];
   releaseUntil: string | null;
+  /** Chave alterada nos últimos 30 dias. */
+  pixChangedRecently: boolean;
 };
 
 function parseDetails(raw: unknown): PayoutDetails | null {
@@ -98,10 +100,11 @@ function parseDetails(raw: unknown): PayoutDetails | null {
     pendingFeeOrders: pending,
     discounts,
     releaseUntil: text(d.release_until),
+    pixChangedRecently: d.pix_changed_recently === true,
   };
 }
 
-/** Abre a caixa "Marcar repasse": chave PIX completa só aqui, na hora de pagar (Admin do Espaço). */
+/** Abre a caixa "Marcar repasse": chave PIX completa na hora de registrar (só Admin que grava). */
 export async function loadPayoutDetails(eventId: string): Promise<ActionResult<PayoutDetails>> {
   return runAction(async () => {
     const { userId } = await requireFinanceAdmin({ write: true });
@@ -115,6 +118,25 @@ export async function loadPayoutDetails(eventId: string): Promise<ActionResult<P
     if (!details) throw new Error("organizer_payout_details: resposta inválida");
     return details;
   }, "Não foi possível abrir os dados do repasse.");
+}
+
+/**
+ * Mostra a chave PIX completa para fazer o pagamento, inclusive na conta do desenvolvedor.
+ * Não registra o repasse. Troca de chave pendente continua recusada pelo banco, sem a chave.
+ */
+export async function loadPayoutPixKey(eventId: string): Promise<ActionResult<PayoutDetails>> {
+  return runAction(async () => {
+    const { userId } = await requireFinanceAdmin({ write: false });
+    if (!isUuid(eventId)) throw new ActionError("Evento inválido.");
+    const { data, error } = await createAdminClient().rpc("organizer_payout_details", {
+      p_admin: userId,
+      p_event_id: eventId,
+    });
+    if (error) throwRpcError("organizer_payout_details", error);
+    const details = parseDetails(data);
+    if (!details) throw new Error("organizer_payout_details: resposta inválida");
+    return details;
+  }, "Não foi possível abrir a chave PIX.");
 }
 
 // ------------------------------------------------------------------ repasse

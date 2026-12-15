@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 
 import { ManualFeeButton } from "@/components/equipe/ManualFeeButton";
 import { OrganizerAdjustmentButton } from "@/components/equipe/OrganizerAdjustmentButton";
-import { OrganizerPayoutButton } from "@/components/equipe/OrganizerPayoutDialog";
+import { OrganizerPayoutButton, OrganizerPixKeyButton } from "@/components/equipe/OrganizerPayoutDialog";
 import { PayoutSituationBadge } from "@/components/equipe/PayoutSituationBadge";
 import { RefundReceivedButton } from "@/components/equipe/RefundReceivedButton";
 import { BackLink } from "@/components/ui/BackLink";
@@ -70,7 +70,7 @@ export default async function RepassesPage({ searchParams }: PageProps<"/equipe/
 
       {access.isDeveloper ? (
         <Notice className="mt-6" live={false} tone="info">
-          Conta do desenvolvedor: somente leitura. Só um Admin do Espaço registra repasses.
+          Conta do desenvolvedor: dá para ver a chave PIX e fazer o pagamento. O registro do repasse continua só com um Admin do Espaço.
         </Notice>
       ) : null}
 
@@ -97,8 +97,10 @@ export default async function RepassesPage({ searchParams }: PageProps<"/equipe/
               <ul className="mt-3 grid gap-3 lg:grid-cols-2">
                 {overview.events.map((event) => {
                   const situation = overviewSituation(event, overview.today);
-                  const canPay =
-                    canWrite && (situation.kind === "a_pagar" || situation.kind === "atrasado") && event.balanceCents > 0;
+                  const payable =
+                    (situation.kind === "a_pagar" || situation.kind === "atrasado") && event.balanceCents > 0;
+                  const canPay = canWrite && payable;
+                  const canViewPix = !canWrite && !event.pixChangePending && payable;
                   const ended = situation.kind !== "andamento";
                   return (
                     <li
@@ -138,6 +140,9 @@ export default async function RepassesPage({ searchParams }: PageProps<"/equipe/
                       <div className="grid gap-2 sm:grid-cols-2">
                         {canPay && !event.pixChangePending ? (
                           <OrganizerPayoutButton eventId={event.eventId} eventName={event.eventName} today={today} />
+                        ) : null}
+                        {canViewPix ? (
+                          <OrganizerPixKeyButton eventId={event.eventId} eventName={event.eventName} />
                         ) : null}
                         {canWrite && ended && event.pendingFeeOrders > 0 ? (
                           <ManualFeeButton eventId={event.eventId} />

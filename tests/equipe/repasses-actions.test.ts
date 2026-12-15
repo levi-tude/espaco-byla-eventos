@@ -32,6 +32,7 @@ vi.mock("@/lib/organizer/notify", () => ({
 import {
   addOrganizerAdjustment,
   loadPayoutDetails,
+  loadPayoutPixKey,
   loadPendingFees,
   markOrganizerPaid,
   markRefundReceived,
@@ -197,6 +198,88 @@ describe("loadPayoutDetails", () => {
   });
 });
 
+const PIX_KEY = "52998224725";
+
+function pixPayload(extra: Record<string, unknown> = {}) {
+  return {
+    pix_key_type: "cpf",
+    pix_key: PIX_KEY,
+    pix_holder_name: "Titular Teste",
+    pix_holder_document: PIX_KEY,
+    expected_amount_cents: 1000,
+    kind: "repasse",
+    balance_cents: 1500,
+    pending_fee_orders: 0,
+    discounts: [],
+    release_until: null,
+    pix_changed_recently: true,
+    ...extra,
+  };
+}
+
+describe("loadPayoutPixKey", () => {
+  it("a conta do desenvolvedor lê a chave e não grava repasse", async () => {
+    mocks.financeRole.mockResolvedValue({ data: "admin_dev", error: null });
+    rpcResults.organizer_payout_details = { data: pixPayload(), error: null };
+    const result = await loadPayoutPixKey(eventId);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.pixKey).toBe(PIX_KEY);
+    expect(result.data.pixKeyType).toBe("cpf");
+    expect(result.data.holderName).toBe("Titular Teste");
+    expect(result.data.holderDocument).toBe(PIX_KEY);
+    expect(result.data.pixChangedRecently).toBe(true);
+    expect(writeCalls()).toEqual([
+      ["organizer_payout_details", { p_admin: staffUserId, p_event_id: eventId }],
+    ]);
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.notifyOrganizer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["secretaria", "secretaria", ADMIN_ONLY],
+    ["sem papel", null, ADMIN_ONLY],
+  ])("recusa %s sem chamar o banco", async (_label, role, message) => {
+    mocks.financeRole.mockResolvedValue({ data: role, error: null });
+    rpcResults.organizer_payout_details = { data: pixPayload(), error: null };
+    expect(await loadPayoutPixKey(eventId)).toEqual({ ok: false, error: message });
+    expect(writeCalls()).toEqual([]);
+  });
+
+  it("recusa sem login", async () => {
+    mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
+    expect(await loadPayoutPixKey(eventId)).toEqual({ ok: false, error: ADMIN_ONLY });
+    expect(writeCalls()).toEqual([]);
+  });
+
+  it("evento inválido não chama o banco", async () => {
+    expect(await loadPayoutPixKey("nao-e-uuid")).toEqual({ ok: false, error: "Evento inválido." });
+    expect(writeCalls()).toEqual([]);
+  });
+
+  it("troca de chave pendente não devolve a chave", async () => {
+    rpcResults.organizer_payout_details = { data: pixPayload(), error: { message: "ORG_PIX_PENDENTE: troca" } };
+    const result = await loadPayoutPixKey(eventId);
+    expect(result).toEqual({
+      ok: false,
+      error: "Existe uma troca de chave PIX aguardando decisão.",
+    });
+    expect(JSON.stringify(result)).not.toContain(PIX_KEY);
+    expect(writeCalls().map(([name]) => name)).toEqual(["organizer_payout_details"]);
+  });
+
+  it("se o banco ainda recusar o desenvolvedor, a chave não sai", async () => {
+    mocks.financeRole.mockResolvedValue({ data: "admin_dev", error: null });
+    rpcResults.organizer_payout_details = {
+      data: pixPayload(),
+      error: { message: "TAXA_DEV: A conta do desenvolvedor não registra repasses." },
+    };
+    const result = await loadPayoutPixKey(eventId);
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).not.toContain(PIX_KEY);
+  });
+});
+
 describe("addOrganizerAdjustment", () => {
   beforeEach(() => {
     rpcResults.record_organizer_payout_adjustment = { data: { payout_id: "a1" }, error: null };
@@ -214,6 +297,18 @@ describe("addOrganizerAdjustment", () => {
       p_amount_cents: expected,
       p_reason: "Correção do PIX",
     });
+  });
+
+  it("desenvolvedor não lança ajuste", async () => {
+    mocks.financeRole.mockResolvedValue({ data: "admin_dev", error: null });
+    const result = await addOrganizerAdjustment({
+      eventId,
+      direction: "espaco",
+      amountCents: 2500,
+      reason: "Correção do PIX",
+    });
+    expect(result).toEqual({ ok: false, error: DEVELOPER });
+    expect(writeCalls()).toEqual([]);
   });
 
   it.each([
@@ -240,6 +335,13 @@ describe("markRefundReceived", () => {
       "record_organizer_refund_received",
       { p_admin: staffUserId, p_organizer_id: organizerId, p_amount_cents: 2000, p_pix_date: todayKey(), p_note: null },
     ]);
+  });
+
+  it("desenvolvedor não registra devolução", async () => {
+    mocks.financeRole.mockResolvedValue({ data: "admin_dev", error: null });
+    const result = await markRefundReceived({ organizerId, amountCents: 2000, pixDate: todayKey() });
+    expect(result).toEqual({ ok: false, error: DEVELOPER });
+    expect(writeCalls()).toEqual([]);
   });
 
   it("valor acima do devido vira mensagem do banco", async () => {
